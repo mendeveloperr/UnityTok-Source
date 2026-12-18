@@ -143,7 +143,13 @@ extension View{
 }
 struct Home:View{
  @StateObject var m=Model()
- @State var settings=false,detail=false,search=false,account=false,show=false,expanded=true,help=false
+ @State var settings=false
+ @State var detail=false
+ @State var search=false
+ @State var account=false
+ @State var show=false
+ @State var expanded=true
+ @State var help=false
  @State var query=""
  @AppStorage("store.auto") var auto=true
  @Environment(\.scenePhase) var phase
