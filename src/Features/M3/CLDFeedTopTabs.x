@@ -184,7 +184,7 @@ static UIView *CLDFindUnderline(UIView *root, CGRect titles, UIView *draw, int d
 // labels — when TikTok scrolled the row they stayed behind, and edge / clip rules removed them. Now both
 // live INSIDE the scrolling row, in its content coordinates, under the titles: they scroll with the titles
 // by themselves, and the pill is always the chosen tab's rect. Only the feature switch removes them.
-static void CLDCenterTopRow(UIView *row, CGRect all, BOOL on);
+
 static void CLDStyleTopTabs(UIView *host) {
     if (!host.window) return;
     gLabelHost = host;
@@ -242,21 +242,13 @@ static void CLDStyleTopTabs(UIView *host) {
         [rects addObject:[NSValue valueWithCGRect:r]];
         all = CGRectUnion(all, r);
     }
-    if (!CLDTopTabsOn() || seen.count >= 2) CLDCenterTopRow(row, all, CLDTopTabsOn());   // mid-rebuild: leave it
     if (!CLDTopTabsOn()) {
         [capsule removeFromSuperlayer]; [pill removeFromSuperlayer];
         [(UIView *)objc_getAssociatedObject(draw, kTopGlassKey) removeFromSuperview];
         if (gCapsuleHost == draw) gCapsuleHost = nil;
         return;
     }
-    if (seen.count < 2 || CGRectIsEmpty(all) || !isfinite(all.size.width) ||
-        all.size.width+14 > draw.bounds.size.width || CGRectGetMinX(all)<CGRectGetMinX(draw.bounds) ||
-        CGRectGetMaxX(all)>CGRectGetMaxX(draw.bounds)) {
-        capsule.hidden=YES;
-        pill.hidden=YES;
-        [(UIView *)objc_getAssociatedObject(draw,kTopGlassKey) setHidden:YES];
-        return;
-    }   // mid-rebuild: keep what is drawn, never blank the bar
+    if(seen.count<2 || CGRectIsEmpty(all) || !isfinite(all.size.width) || draw.bounds.size.width<40)return;
     // The chosen tab: nearest to TikTok's underline; else the brightest title.
     NSUInteger selIdx = NSNotFound;
     UIView *under = CLDFindUnderline(row, all, draw, 0) ?: (row.superview ? CLDFindUnderline(row.superview, [draw convertRect:all toView:row.superview], draw, 0) : nil);
@@ -308,7 +300,8 @@ static void CLDStyleTopTabs(UIView *host) {
         CGRect vis = CGRectInset(draw.bounds, 1, 0);
         if (!CGRectIsEmpty(vis) && vis.size.width > 80) {
             CGFloat l = MAX(CGRectGetMinX(cap), CGRectGetMinX(vis)), r = MIN(CGRectGetMaxX(cap), CGRectGetMaxX(vis));
-            if (r - l > 40) cap = CGRectMake(l, cap.origin.y, r - l, cap.size.height);
+            if (r-l<=40){[CATransaction commit];return;}
+            cap=CGRectMake(l,cap.origin.y,r-l,cap.size.height);
             CGFloat pl = MAX(CGRectGetMinX(target), CGRectGetMinX(cap) + edge), pr = MIN(CGRectGetMaxX(target), CGRectGetMaxX(cap) - edge);
             if (pr - pl > 20) target = CGRectMake(pl, target.origin.y, pr - pl, target.size.height);
         }
@@ -373,7 +366,7 @@ static void CLDStyleTopTabs(UIView *host) {
         capsule.backgroundColor=[UIColor colorWithWhite:.06 alpha:.64].CGColor;
         capsule.borderWidth=.75; capsule.borderColor=[th.accentBright colorWithAlphaComponent:.48].CGColor;
         capsule.cornerRadius=MIN(14,h/2);
-        target=CGRectMake(CGRectGetMidX(selRect)-18,CGRectGetMaxY(selRect)+1,36,3);
+        target=CGRectMake(MAX(CGRectGetMinX(cap)+2,MIN(CGRectGetMaxX(cap)-38,CGRectGetMidX(selRect)-18)),CGRectGetMaxY(selRect)+1,36,3);
         pill.cornerRadius=1.25;
         pill.backgroundColor=th.accentBright.CGColor;
     }
@@ -427,28 +420,6 @@ static void CLDStyleTopTabs(UIView *host) {
 // 2.1.10 (owner: «вкладки сверху не по центру после скрытия»): with some top tabs hidden, the titles left over kept
 // TikTok's places and sat off-centre. When they all fit in the row, the row is moved so they are centred on the screen,
 // never past the row's own space (nothing lands on the LIVE icon or the search button).
-static const void *kTopShiftKey = &kTopShiftKey;
-static void CLDCenterTopRow(UIView *row, CGRect all, BOOL on) {
-    if (![row isKindOfClass:UIScrollView.class] || !row.window) return;
-    CGAffineTransform t = row.transform;
-    BOOL ours = [objc_getAssociatedObject(row, kTopShiftKey) boolValue];
-    if (t.a != 1 || t.d != 1 || t.b != 0 || t.c != 0 || (fabs(t.tx) > 0.5 && !ours)) return;   // someone else's transform
-    CGFloat dx = 0;
-    CGRect vis = row.bounds;
-    if (on && !CGRectIsNull(all) && all.size.width <= vis.size.width - 16 && !((UIScrollView *)row).isDragging) {
-        CGFloat mid = CGRectGetMidX([row convertRect:all toView:nil]) - t.tx;
-        dx = row.window.bounds.size.width / 2 - mid;
-        CGFloat lo = CGRectGetMinX(vis) + 4 - CGRectGetMinX(all), hi = CGRectGetMaxX(vis) - 4 - CGRectGetMaxX(all);
-        if (lo <= hi) dx = MAX(lo, MIN(hi, dx)); else dx = 0;
-        if (fabs(dx) < 1.5) dx = 0;
-    }
-    if (fabs(dx - t.tx) < 0.5) return;
-    objc_setAssociatedObject(row, kTopShiftKey, dx != 0 ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [UIView animateWithDuration:UTTime(0.35) delay:0 usingSpringWithDamping:UTDrag(0.9) initialSpringVelocity:0
-                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
-                     animations:^{ row.transform = CGAffineTransformMakeTranslation(dx, 0); } completion:nil];
-}
-
 // One pass per run loop for a host, plus a late one when TikTok's own row scroll has settled.
 static NSHashTable *gPendingHosts;
 static void CLDScheduleTopTabs(UIView *host) {

@@ -521,8 +521,8 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
             [close.heightAnchor constraintEqualToConstant:44],[close.widthAnchor constraintEqualToConstant:44],
             [_utHomeTitle.leadingAnchor constraintEqualToAnchor:close.trailingAnchor constant:12],
             [_utHomeTitle.trailingAnchor constraintLessThanOrEqualToAnchor:_utBell.leadingAnchor constant:-4],
-            [_utBell.widthAnchor constraintEqualToConstant:40],[_utBell.heightAnchor constraintEqualToConstant:44],
-            [_utBell.trailingAnchor constraintEqualToAnchor:picker.leadingAnchor constant:-4],
+            [_utBell.widthAnchor constraintEqualToConstant:40],[_utBell.heightAnchor constraintEqualToAnchor:picker.heightAnchor],
+            [_utBell.trailingAnchor constraintEqualToAnchor:picker.leadingAnchor constant:-9],
             [picker.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
             [_utDone.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
             [self.search.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:8],
@@ -1573,11 +1573,7 @@ static AVAudioPlayer *gMeow;
             CLDSettingsViewController *page=[CLDSettingsViewController new];
             page.page=weak.page;page.subpage=weak.subpage;page.utFunction=row.titleText;
             page.contextAweme=weak.contextAweme;page.uiSnapshot=weak.uiSnapshot;
-            page.modalPresentationStyle=UIModalPresentationPageSheet;
-            UISheetPresentationController *sheet=page.sheetPresentationController;
-            sheet.detents=@[[UISheetPresentationControllerDetent mediumDetent],[UISheetPresentationControllerDetent largeDetent]];
-            sheet.prefersGrabberVisible=YES;sheet.preferredCornerRadius=24;
-            [weak presentViewController:page animated:UTFeel()!=2 completion:nil];
+            [weak.navigationController pushViewController:page animated:UTFeel()!=2];
         } else if(weak.page) [weak openSub:row.titleText source:a.sender]; else if(row.onTap)row.onTap();
     }] forControlEvents:UIControlEventTouchUpInside];
     if(material){
@@ -2786,6 +2782,9 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     UIView *brand = self.page ? [self pageHeader] : nil;
     if (brand) { [self.stack addArrangedSubview:brand]; [self.stack setCustomSpacing:9 afterView:brand]; }
 
+    if([self.page isEqual:@"fn:Уведомления"] || [self.page isEqual:@"fn:Лицензия UnityTok"]){
+        [self utReadCards:[self.page isEqual:@"fn:Уведомления"]];
+    }
     if ([self.page isEqualToString:CLDL(@"Огонёк")] && !self.subpage && [CLDSettings.shared boolForKey:@"winter.garland"]) {
         UIView *lights = UTGarlandPanel();
         [lights.heightAnchor constraintEqualToConstant:108].active = YES;
@@ -3417,7 +3416,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     exp.detail = CLDL(@"Сохраняет все настройки мода в файл unitytok-settings.json — его можно отправить себе или другу и загрузить через «Импорт настроек».");
     CLDRowView *imp = [self linkRow:@"square.and.arrow.down" title:CLDL(@"Импорт") subtitle:CLDL(@"загрузить из файла JSON") tap:^{ [ws importSettings]; }];
     imp.detail = CLDL(@"Загружает настройки из файла unitytok-settings.json. Текущие настройки с теми же названиями заменятся. Шрифт и таббар — после перезапуска.");
-    CLDRowView *license = [self linkRow:@"doc.text" title:@"О UnityTok"
+    CLDRowView *license = [self linkRow:@"doc.text" title:@"Лицензия UnityTok"
         subtitle:@"UnityTok · Сведения об исходном коде и условиях использования" tap:^{ [ws showUnityTokLicense]; }];
     CLDRowView *telegram = [self toggleRow:@"paperplane.fill" title:CLDL(@"Кнопка Telegram")
         subtitle:CLDL(@"рядом со входом в настройки UnityTok") key:@"settings.telegramEntry"];
@@ -3527,18 +3526,8 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
 }
 
 - (void)showUnityTokLicense {
-    NSString *path = [NSBundle.mainBundle pathForResource:@"ut_license" ofType:@"txt"];
-    NSString *license = path ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] : nil;
-    UIViewController *controller = [UIViewController new];
-    controller.title = @"О UnityTok";
-    UITextView *text = [UITextView new];
-    text.editable = NO;
-    text.font = [UIFont systemFontOfSize:15];
-    text.textContainerInset = UIEdgeInsetsMake(16, 16, 16, 16);
-    text.text = @"UnityTok — независимая модификация TikTok для iOS.\n\nОсновано на ранее существовавшем моде. Права на исходную базу принадлежат её авторам.\n\ngithub.com/mendeveloperr/UnityTok-Source";
-    controller.view = text;
-    [self.navigationController setNavigationBarHidden:NO animated:NO];
-    [self.navigationController pushViewController:controller animated:YES];
+    [self utReadPage:@"Лицензия UnityTok"];
+
 }
 
 - (UIView *)signatureFooter {
@@ -3876,18 +3865,51 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     if(history.count>60)[history removeObjectsInRange:NSMakeRange(60,history.count-60)];
     [d setObject:history forKey:@"ut.mail"];
     [_utBell setImage:[UIImage systemImageNamed:@"bell.fill"] forState:UIControlStateNormal];
-    _utBell.tintColor=CLDTheme.shared.textPrimary;
+    _utBell.layer.cornerRadius=9;_utBell.layer.cornerCurve=kCACornerCurveContinuous;
+    _utBell.backgroundColor=UIColor.tertiarySystemFill;
+    _utBell.tintColor=CLDTheme.shared.accentBright;
     UIView *dot=[_utBell viewWithTag:881];
-    if(!dot){dot=[[UIView alloc]initWithFrame:CGRectMake(26,7,10,10)];dot.tag=881;dot.layer.cornerRadius=5;dot.userInteractionEnabled=NO;[_utBell addSubview:dot];}
+    if(!dot){dot=[[UIView alloc]initWithFrame:CGRectMake(25,3,9,9)];dot.tag=881;dot.layer.cornerRadius=5;dot.userInteractionEnabled=NO;[_utBell addSubview:dot];}
     dot.backgroundColor=CLDTheme.shared.accentBright;dot.hidden=![d boolForKey:@"ut.unread"];
 }
 - (void)utInbox {
     NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
     [d setBool:NO forKey:@"ut.unread"];[self utBellRefresh];
-    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Уведомления" message:[[d arrayForKey:@"ut.mail"] componentsJoinedByString:@"\n\n"] preferredStyle:UIAlertControllerStyleAlert];
-    a.view.tintColor=CLDTheme.shared.accentBright;
-    [a addAction:[UIAlertAction actionWithTitle:@"Закрыть" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:a animated:YES completion:nil];
+    [self utReadPage:@"Уведомления"];
+}
+- (void)utReadPage:(NSString *)name {
+    CLDSettingsViewController *page=[CLDSettingsViewController new];
+    page.page=[@"fn:" stringByAppendingString:name];
+    [self.navigationController pushViewController:page animated:UTFeel()!=2];
+}
+- (void)utReadCards:(BOOL)mail {
+    CLDTheme *t=CLDTheme.shared;
+    NSArray *messages=[NSUserDefaults.standardUserDefaults arrayForKey:@"ut.mail"];
+    if(!mail){
+        NSString *path=[NSBundle.mainBundle pathForResource:@"ut_license" ofType:@"txt"];
+        NSString *body=path?[NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil]:nil;
+        messages=[body componentsSeparatedByString:@"                    GNU GENERAL PUBLIC LICENSE"];
+        if(messages.count==2)messages=@[messages[0],[@"GNU GENERAL PUBLIC LICENSE" stringByAppendingString:messages[1]]];
+    }
+    if(!messages.count)messages=@[mail?@"Новых сообщений нет":@"GPL-3.0-only · mentaldev"];
+    for(NSString *message in messages){
+        if(![message isKindOfClass:NSString.class])continue;
+        UIStackView *card=[UIStackView new];card.axis=UILayoutConstraintAxisVertical;
+        card.spacing=10;card.layoutMarginsRelativeArrangement=YES;card.layoutMargins=UIEdgeInsetsMake(17,17,17,17);
+        card.layer.cornerCurve=kCACornerCurveContinuous;
+        card.layer.cornerRadius=t.design==CLDDesignTikTok?9:t.design==CLDDesignNothing?14:UTCornerRadius(23);
+        card.backgroundColor=t.surface;
+        card.layer.borderColor=[t.accentBright colorWithAlphaComponent:.22].CGColor;
+        card.layer.borderWidth=t.design==CLDDesignNothing?1:.5;
+        UILabel *title=[UILabel new];title.textColor=t.accentBright;
+        title.font=[t displayFontOfSize:17 weight:UIFontWeightBold];
+        title.text=mail?([message containsString:@"Спасибо"]?@"Обновление":@"Знакомство"):@"GPL-3.0-only";
+        [card addArrangedSubview:title];
+        UILabel *body=[UILabel new];body.numberOfLines=0;body.textColor=t.textPrimary;
+        body.font=[t bodyFontOfSize:mail?16:14 weight:UIFontWeightRegular];
+        body.text=[message stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        [card addArrangedSubview:body];[self.stack addArrangedSubview:card];
+    }
 }
 - (void)applyChrome {
     [self updateDesignBackdrop];

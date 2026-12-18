@@ -15,22 +15,30 @@ static UIWindow *UTWindow(void){
         if([scene isKindOfClass:UIWindowScene.class] && scene.activationState==UISceneActivationStateForegroundActive && scene.keyWindow)return scene.keyWindow;
     return nil;
 }
+static __weak UIControl *utSplash;
+static void UTFinishIntro(void){
+    UIControl *view=utSplash;if(!view)return;
+    utSplash=nil;view.userInteractionEnabled=NO;
+    [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled()?0:.19 animations:^{view.alpha=0;} completion:^(BOOL done){[view removeFromSuperview];}];
+}
 static void UTIntro(void){
     static BOOL shown;
     UIWindow *w=UTWindow();if(shown||!w)return;shown=YES;
-    UIView *view=[[UIView alloc]initWithFrame:w.bounds];view.backgroundColor=UIColor.blackColor;
-    view.userInteractionEnabled=NO;view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
-    UIImageView *logo=[[UIImageView alloc]initWithImage:[UIImage imageNamed:@"UTPrimary60"]?:[UIImage imageNamed:@"cld_icon_mono"]];
-    logo.bounds=CGRectMake(0,0,108,108);logo.center=CGPointMake(CGRectGetMidX(w.bounds),CGRectGetMidY(w.bounds)-30);
-    logo.layer.cornerRadius=25;logo.clipsToBounds=YES;[view addSubview:logo];
-    UILabel *label=[[UILabel alloc]initWithFrame:CGRectMake(12,CGRectGetMaxY(logo.frame)+18,w.bounds.size.width-24,42)];
-    label.text=@"Добро пожаловать в UnityTok";label.textAlignment=NSTextAlignmentCenter;label.textColor=UIColor.whiteColor;
-    label.font=[UIFont boldSystemFontOfSize:20];label.adjustsFontSizeToFitWidth=YES;[view addSubview:label];[w addSubview:view];
+    UIControl *view=[[UIControl alloc]initWithFrame:w.bounds];view.backgroundColor=UIColor.blackColor;
+    view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    NSString *name=UIApplication.sharedApplication.alternateIconName?:[CLDSettings.shared objectForKey:@"app.icon"];
+    UIImage *icon=nil;
+    if([name isKindOfClass:NSString.class] && name.length)icon=[UIImage imageNamed:[@"cld_icon_" stringByAppendingString:name]]?:[UIImage imageNamed:name];
+    UIImageView *logo=[[UIImageView alloc]initWithImage:icon?:[UIImage imageNamed:@"UTPrimary60"]?:[UIImage imageNamed:@"cld_icon_mono"]];
+    logo.bounds=CGRectMake(0,0,108,108);logo.center=CGPointMake(CGRectGetMidX(w.bounds),CGRectGetMidY(w.bounds));
+    logo.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleRightMargin|UIViewAutoresizingFlexibleTopMargin|UIViewAutoresizingFlexibleBottomMargin;
+    logo.layer.cornerRadius=25;logo.clipsToBounds=YES;[view addSubview:logo];[w addSubview:view];utSplash=view;
+    [view addAction:[UIAction actionWithHandler:^(UIAction *action){UTFinishIntro();}] forControlEvents:UIControlEventTouchUpInside];
     if(!UIAccessibilityIsReduceMotionEnabled()){
-        logo.transform=CGAffineTransformMakeScale(.55,.55);label.alpha=0;
-        [UIView animateWithDuration:.48 delay:0 usingSpringWithDamping:.83 initialSpringVelocity:0 options:0 animations:^{logo.transform=CGAffineTransformIdentity;label.alpha=1;} completion:nil];
+        logo.transform=CGAffineTransformMakeScale(.75,.75);
+        [UIView animateWithDuration:.35 delay:0 usingSpringWithDamping:.86 initialSpringVelocity:0 options:0 animations:^{logo.transform=CGAffineTransformIdentity;} completion:nil];
     }
-    [UIView animateWithDuration:.28 delay:1.04 options:0 animations:^{view.alpha=0;} completion:^(BOOL done){[view removeFromSuperview];}];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC),dispatch_get_main_queue(),^{UTFinishIntro();});
 }
 static void UTUpdates(void){
     static CFTimeInterval checked;
@@ -445,7 +453,12 @@ static void UT8Fly(UIViewController *profile){
     state.timer=[NSTimer timerWithTimeInterval:.35 repeats:YES block:^(NSTimer *timer){
         UT8Series *live=weak;
         if(!live){[timer invalidate];return;}
-        @try {UTProgress(live.host);[live tick];} @catch(__unused NSException *e){[live clear];}
+        @try {
+            if(utSplash && live.host.viewIfLoaded.window){
+                id e=UTVisibleEngine(live.host.view.window)?:UTCurrentFeedPlayer();
+                if(UT8Number(e,@"currentPlaybackTime")>0 || (UT8Number(e,@"playbackState")==1 && UT8Number(e,@"duration")>0))UTFinishIntro();
+            }
+            UTProgress(live.host);[live tick];} @catch(__unused NSException *e){[live clear];}
     }];
     state.timer.tolerance=.06;
     [NSRunLoop.mainRunLoop addTimer:state.timer forMode:NSRunLoopCommonModes];
