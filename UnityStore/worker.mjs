@@ -3,6 +3,13 @@ const owner="5648724515", json=(x,status=200)=>Response.json(x,{status,headers:{
 const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,"0")).join("");
 export default {async fetch(r,e){
  const path=new URL(r.url).pathname;
+ if(path==="/install.plist" && r.method==="GET"){
+  const q=new URL(r.url).searchParams;
+  const port=Number(q.get("p")),key=q.get("k")||"",bid=q.get("b")||"";
+  if(!Number.isInteger(port)||port<1024||port>65535||!/^[a-f0-9-]{36}$/.test(key)||!/^[a-zA-Z0-9.-]{3,160}$/.test(bid))return json({},400);
+  const local="http://127.0.0.1:"+port+"/"+key+".ipa";
+  return new Response('<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>items</key><array><dict><key>assets</key><array><dict><key>kind</key><string>software-package</string><key>url</key><string>'+local+'</string></dict></array><key>metadata</key><dict><key>bundle-identifier</key><string>'+bid+'</string><key>bundle-version</key><string>481032</string><key>kind</key><string>software</string><key>title</key><string>UnityTok</string></dict></dict></array></dict></plist>',{headers:{"Content-Type":"application/xml","Cache-Control":"no-store"}});
+ }
  if(path==="/telegram"){
   if(!e.HOOK || r.headers.get("X-Telegram-Bot-Api-Secret-Token")!==e.HOOK)return json({},403);
  }else if(!(await e.LIMIT.limit({key:r.headers.get("cf-connecting-ip")||"unknown"})).success)return json({},429);
@@ -45,13 +52,13 @@ export class Store extends DurableObject{
   if(await db.get("ban:"+uid))return json({});
   const text=(m.text||m.caption||"").trim(),[cmd,id]=text.split(/\s+/);
   const say=async (msg,buttons=[])=>{
-   const layout=[...buttons,[{text:"Канал UnityTok",url:"https://t.me/unitytok"},{text:"UnityTok",url:"https://github.com/mendeveloperr/UnityTok-Source/tree/main/src"}]];
+   const layout=[...buttons,[{text:"Канал UnityTok",url:"https://t.me/unitytok"},{text:"Сурсы UnityTok",url:"https://github.com/mendeveloperr/UnityTok-Source/tree/main/src"}]];
    const payload={chat_id:uid,text:msg,parse_mode:"HTML",link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:layout}};
    const resp=await fetch("https://api.telegram.org/bot"+this.env.TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
    return json({},resp.ok?200:502);
   };
-  if((cmd==="/start" && !id)||cmd==="/help"){
-   return say("<b>UnityStore</b>   ·   Вход через Telegram\n\nОткрой <b>Настройки → Аккаунт</b> в UnityStore. Запроси код и вставь его в поле входа.\n\n/login — получить код\n/help — как войти",[[{text:"Получить код",url:"https://t.me/unitytokbot?start=login"}]]);
+  if(cmd==="/start" && !id){
+   return say("<b>UnityStore</b>   ·   Вход через Telegram\n\nОткрой <b>Настройки → Аккаунт</b> в UnityStore. Запроси код и вставь его в поле входа.\n\n/login — получить код",[[{text:"Получить код",url:"https://t.me/unitytokbot?start=login"}]]);
   }
   if(cmd==="/start"||cmd==="/login"){
    const code=crypto.randomUUID().replaceAll("-","").slice(0,12);
@@ -60,16 +67,35 @@ export class Store extends DurableObject{
    return say("<b>UnityStore</b>   ·   Одноразовый код\n\n<code>"+code+"</code>\n\nСкопируй код и введи его в приложении в течение <b>5 минут</b>.\n\nНикому не передавай этот код.",[[{text:"Скопировать код",copy_text:{text:code}}]]);
   }
   if(!admin)return json({});
-  if(cmd==="/admin")return say("<b>UnityStore</b>   ·   Управление\n\n<b>Доступ к аккаунту</b>\n<code>/ban ID</code> — заблокировать\n<code>/unban ID</code> — вернуть доступ\n\n<b>Стабильная версия</b>\n<code>/release 210 | 1.1.8 | https://…</code>\nУкажи сборку, версию и прямой адрес IPA.");
+  const accessGuide=[
+   "<b>Бан и разбан</b>",
+   "Нужен числовой Telegram ID. В UnityStore он виден в «Настройки → Аккаунт» после привязки. Имя пользователя и телефон не подойдут.",
+   "Замени 123456789 на ID пользователя.",
+   "Заблокировать\n<code>/ban 123456789</code>",
+   "Разблокировать\n<code>/unban 123456789</code>",
+   "Бан закрывает вход через бота и доступ к аккаунту в UnityStore. Публичные скачивания остаются доступны."
+  ].join("\n\n");
+  const releaseGuide=[
+   "<b>Стабильная версия</b>",
+   '1. Открой <a href="https://github.com/mendeveloperr/UnityTok-Source/releases/new">новый релиз GitHub</a>. Для примера 1.1.8 укажи тег <code>v1.1.8</code> и прикрепи <code>UnityTok-1.1.8-release.ipa</code>.',
+   "2. Опубликуй как Latest без отметки Pre-release. UnityStore проверяет GitHub автоматически. Подожди до пяти минут и нажми «Настройки → Проверить сейчас».",
+   "<b>Ручная публикация</b>",
+   "Если автоматическое обновление не появилось, отправь команду. Она меняет ссылку в магазине, файл на GitHub не загружает.",
+   "• Сборка — число из CLD_BUILD в src/Core/CLDVersion.h стабильной сборки. Для 1.1.7 это 200, для 1.1.8 запланировано 210.\n• Версия — тег без v.\n• Ссылка — в Assets скопируй адрес самого IPA, не страницы релиза.",
+   "Пример для 1.1.8 после публикации",
+   "<code>/release 210 | 1.1.8 | https://github.com/mendeveloperr/UnityTok-Source/releases/download/v1.1.8/UnityTok-1.1.8-release.ipa</code>"
+  ].join("\n\n");
+  if(cmd==="/admin")return say("<b>UnityStore · Управление</b>\n\n"+accessGuide+"\n\n"+releaseGuide);
+  if(["/ban","/unban"].includes(cmd) && (!/^[1-9]\d{3,15}$/.test(id)||id===owner||text.split(/\s+/).length!==2))return say(accessGuide);
   if(["/ban","/unban"].includes(cmd)&&/^[1-9]\d{3,15}$/.test(id)&&id!==owner){
    if(cmd==="/ban")await db.put("ban:"+id,true);else await db.delete("ban:"+id);
    return say(cmd==="/ban"?"Пользователь заблокирован в UnityStore.":"Блокировка снята.");
   }
   if(cmd==="/release"){
    const [build,v,url]=text.slice(8).split("|").map(x=>x.trim());
-   return say(await publish(Number(build),v||"",url||"")?"Обновление опубликовано.":"Проверь номер сборки, версию и HTTPS-ссылку.");
+   return say(await publish(Number(build),v||"",url||"")?"Обновление опубликовано.":releaseGuide);
   }
-  return say("Для прямой загрузки укажи HTTPS-ссылку на IPA через /release.");
+  return json({});
  }
  let uid,token;
  if(path==="/login"){
