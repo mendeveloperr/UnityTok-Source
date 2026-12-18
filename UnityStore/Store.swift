@@ -25,8 +25,19 @@ enum Session {
  }
 }
 @MainActor final class Model:ObservableObject{
- @Published var version="",url="",digest="",uid="",error="",status="",code="",review="",build="",name="",link=""
- @Published var admin=false,busy=false
+ @Published var version=""
+ @Published var url=""
+ @Published var digest=""
+ @Published var uid=""
+ @Published var error=""
+ @Published var status=""
+ @Published var code=""
+ @Published var review=""
+ @Published var build=""
+ @Published var name=""
+ @Published var link=""
+ @Published var admin=false
+ @Published var busy=false
  @Published var items:[DataMap]=[]
  @Published var file:URL?
  func call(_ route:String,_ body:DataMap=[:])async throws->DataMap{
