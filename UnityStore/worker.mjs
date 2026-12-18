@@ -6,7 +6,7 @@ export default {async fetch(r,e){
  if(path==="/telegram"){
   if(!e.HOOK || r.headers.get("X-Telegram-Bot-Api-Secret-Token")!==e.HOOK)return json({},403);
  }else if(!(await e.LIMIT.limit({key:r.headers.get("cf-connecting-ip")||"unknown"})).success)return json({},429);
- if(!["/latest","/login","/me","/publish","/telegram"].includes(path))return json({},404);
+ if(!["/latest","/login","/me","/profile","/publish","/telegram"].includes(path))return json({},404);
  if(path!=="/latest" && r.method!=="POST")return json({},405);
  if(Number(r.headers.get("content-length")||1)>32000)return json({},413);
  return e.DB.getByName("main").fetch(r);
@@ -45,7 +45,7 @@ export class Store extends DurableObject{
   if(await db.get("ban:"+uid))return json({});
   const text=(m.text||m.caption||"").trim(),[cmd,id]=text.split(/\s+/);
   const say=async (msg,buttons=[])=>{
-   const layout=[...buttons,[{text:"Канал UnityTok",url:"https://t.me/unitytok"},{text:"Исходники",url:"https://github.com/mendeveloperr/UnityTok-Source"}]];
+   const layout=[...buttons,[{text:"Канал UnityTok",url:"https://t.me/unitytok"},{text:"UnityTok",url:"https://github.com/mendeveloperr/UnityTok-Source/tree/main/src"}]];
    const payload={chat_id:uid,text:msg,parse_mode:"HTML",link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:layout}};
    const resp=await fetch("https://api.telegram.org/bot"+this.env.TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
    return json({},resp.ok?200:502);
@@ -85,6 +85,31 @@ export class Store extends DurableObject{
  if(await db.get("ban:"+uid))return json({},403);
  if(token)await db.put("session:"+await hash(token),{uid,until:Date.now()+2592000000});
  if(path==="/login"||path==="/me")return json({uid,admin:uid===owner,token});
+ if(path==="/profile"){
+  const api=async(method,body)=>{
+   const response=await fetch("https://api.telegram.org/bot"+this.env.TOKEN+"/"+method,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(3500)});
+   return (await response.json()).result;
+  };
+  const profile={uid};
+  try{
+   const chat=await api("getChat",{chat_id:uid});
+   profile.name=[chat?.first_name,chat?.last_name].filter(Boolean).join(" ");
+   profile.username=chat?.username||"";
+   const id=chat?.photo?.small_file_id || (await api("getUserProfilePhotos",{user_id:Number(uid),limit:1}))?.photos?.[0]?.[0]?.file_id;
+   if(!id)return json(profile);
+   const file=await api("getFile",{file_id:id});
+   if(!file?.file_path || file.file_size>300000)return json(profile);
+   const r=await fetch("https://api.telegram.org/file/bot"+this.env.TOKEN+"/"+file.file_path,{redirect:"error",signal:AbortSignal.timeout(3500)});
+   if(!r.ok)return json(profile);
+   const bytes=new Uint8Array(await r.arrayBuffer());
+   if(bytes.length<=300000){
+    let binary="";
+    for(let i=0;i<bytes.length;i+=4096)binary+=String.fromCharCode(...bytes.subarray(i,i+4096));
+    profile.photo=btoa(binary);
+   }
+  }catch{}
+  return json(profile);
+ }
  if(uid!==owner)return json({},403);
  if(path==="/publish"&&await publish(Number(b.build),String(b.version||""),String(b.url||"")))return json({ok:true});
  return json({},400);

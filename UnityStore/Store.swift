@@ -29,6 +29,20 @@ enum Session {
  @Published var url=""
  @Published var digest=""
  @Published var uid=""
+ @Published var displayName=""
+ @Published var username=""
+ @Published var photo:UIImage?
+ private var profileDate=Date.distantPast
+ func profile(force:Bool=false)async{
+  guard !uid.isEmpty,force || Date().timeIntervalSince(profileDate)>300 else{return}
+  let requested=uid
+  guard let d=try? await call("profile"),requested==uid,d["uid"] as? String==requested else{return}
+  displayName=d["name"] as? String ?? ""
+  username=d["username"] as? String ?? ""
+  if let raw=d["photo"] as? String,let data=Data(base64Encoded:raw){photo=UIImage(data:data)}
+  else{photo=nil}
+  profileDate=Date()
+ }
  @Published var error=""
  @Published var status=""
  @Published var code=""
@@ -84,8 +98,9 @@ enum Session {
   let d=try await call(login ? "login":"me",["code":code.trimmingCharacters(in:.whitespacesAndNewlines)])
   if let t=d["token"] as? String{Session.save(t)}
   code="";uid=d["uid"] as? String ?? "";admin=d["admin"] as? Bool == true
+  Task{await profile(force:login)}
  }
- func logout(){Session.save("");uid="";admin=false}
+ func logout(){Session.save("");uid="";admin=false;displayName="";username="";photo=nil;profileDate = .distantPast;code=""}
  static var folder:URL {FileManager.default.urls(for:.cachesDirectory,in:.userDomainMask)[0].appendingPathComponent("UnityStoreIPA")}
  var saved:URL?{
   guard !version.isEmpty else{return nil}
@@ -129,8 +144,8 @@ struct Share:UIViewControllerRepresentable{
 
 private let blue=Color(red:0.68,green:0.87,blue:1)
 private let ink=Color(red:0.055,green:0.13,blue:0.22)
-private let panel=Color(red:0.073,green:0.107,blue:0.164)
-private let muted=Color(red:0.66,green:0.73,blue:0.82)
+private let panel=Color(white:0.095)
+private let muted=Color(white:0.68)
 private let tg=URL(string:"https://t.me/unitytok")!
 extension View{
  func card(_ color:Color=panel)->some View{
@@ -148,6 +163,7 @@ struct Home:View{
  @State var search=false
  @State var account=false
  @State var show=false
+ @State var install=false
  @State var expanded=true
  @State var help=false
  @State var query=""
@@ -156,7 +172,7 @@ struct Home:View{
  var version:String{m.version.isEmpty ? "Проверка…":m.version}
  var body:some View{
   ZStack{
-   RadialGradient(colors:[Color(red:0.133,green:0.2,blue:0.31),Color(red:0.031,green:0.053,blue:0.09)],center:.top,startRadius:0,endRadius:410).ignoresSafeArea()
+   Color.black.ignoresSafeArea()
    VStack(spacing:0){
     header.padding(.horizontal,16).padding(.vertical,12)
     ScrollView{
@@ -168,11 +184,12 @@ struct Home:View{
      HStack(spacing:5){
       tab(false,"Магазин","bag.fill")
       tab(true,"Настройки","gearshape.fill")
-     }.padding(6).background(Color(red:0.10,green:0.15,blue:0.235),in:Capsule()).padding(.vertical,10)
+     }.padding(6).background(Color(white:0.135),in:Capsule()).padding(.vertical,10)
     }
    }
   }.preferredColorScheme(.dark).tint(blue).foregroundStyle(Color.white)
    .alert("UnityStore",isPresented:Binding(get:{!m.error.isEmpty},set:{if !$0{m.error=""}})){Button("ОК"){m.error=""}}message:{Text(m.error)}
+   .sheet(isPresented:$install){InstallView(model:m).preferredColorScheme(.dark)}
    .sheet(isPresented:$show){if let url=m.file{Share(file:url)}}
    .onAppear{m.run{try await m.refresh()}}
    .onChange(of:phase){p in if p == .active && auto && !m.signingIn{m.run{try await m.refresh()}}}
@@ -200,7 +217,7 @@ struct Home:View{
    if !detail && !settings{
     Button{search.toggle();query=""}label:{Image(systemName:search ? "xmark":"magnifyingglass").frame(width:40,height:44)}.accessibilityLabel("Поиск")
     Button{settings=true;account=true}label:{
-     if m.admin{avatar}else{Image(systemName:m.uid.isEmpty ? "person.crop.circle":"person.crop.circle.fill").frame(width:44,height:44)}
+     userAvatar(38).frame(width:44,height:44)
     }.accessibilityLabel("Аккаунт")
    }
   }.roundType(26,.heavy)
@@ -228,7 +245,7 @@ struct Home:View{
     Image(systemName:"paperplane.fill").roundType(21).foregroundColor(ink).frame(width:52,height:52).background(blue,in:Circle())
     VStack(alignment:.leading,spacing:4){Text("Telegram-канал").roundType(18);Text("Новости и обновления\n@unitytok").roundType(15,.medium).foregroundColor(muted)}
     Spacer();Image(systemName:"arrow.up.right").foregroundColor(blue)
-   }.card(Color(red:0.14,green:0.21,blue:0.33))
+   }.card(Color(white:0.135))
   }.buttonStyle(.plain)
  }
  @ViewBuilder var product:some View{
@@ -237,18 +254,18 @@ struct Home:View{
    VStack(alignment:.leading,spacing:9){Text("UnityTok").roundType(29,.heavy);author;Text("Версия "+version).roundType(15).foregroundColor(muted)}
   }.padding(.top,12)
   Button{
-   if m.file != nil{show=true}else{m.run{try await m.download();show=true}}
+   install=true
   }label:{
-   Label(!m.status.isEmpty ? m.status : m.file==nil ? "Скачать IPA":"Передать на подпись",systemImage:m.file==nil ? "arrow.down.circle.fill":"square.and.arrow.up")
+   Label(!m.status.isEmpty ? m.status : m.file==nil ? "Установить UnityTok":"Выбрать способ установки",systemImage:m.file==nil ? "arrow.down.circle.fill":"square.and.arrow.up")
     .roundType(18,.heavy).frame(maxWidth:.infinity,minHeight:54).foregroundColor(ink).background(blue,in:Capsule())
   }.disabled(m.url.isEmpty || m.busy)
   VStack(alignment:.leading,spacing:10){
    Text("Описание").roundType(19)
-   Text("Настрой ленту TikTok под себя. Выбирай оформление, меняй скорость видео и сохраняй ролики и фотографии. Мод уже встроен в IPA. Для установки передай файл в ESign или Feather.").roundType(16,.medium).foregroundColor(muted)
+   Text("Настрой ленту TikTok под себя. Выбирай оформление, меняй скорость видео и сохраняй ролики и фотографии. Мод уже встроен в IPA. Выбери установку через AltStore Classic, свой сертификат или экспорт IPA.").roundType(16,.medium).foregroundColor(muted)
   }.card()
   HStack(spacing:10){
    Link(destination:tg){Label("Telegram",systemImage:"paperplane.fill").padding(.horizontal,16).frame(height:44).overlay(Capsule().stroke(blue.opacity(0.55)))}
-   Link(destination:URL(string:repo)!){Label("Исходники",systemImage:"chevron.left.forwardslash.chevron.right").padding(.horizontal,16).frame(height:44).overlay(Capsule().stroke(blue.opacity(0.55)))}
+   Link(destination:URL(string:repo+"/tree/main/src")!){Label("Исходники",systemImage:"chevron.left.forwardslash.chevron.right").padding(.horizontal,16).frame(height:44).overlay(Capsule().stroke(blue.opacity(0.55)))}
   }.roundType(15).foregroundColor(blue).minimumScaleFactor(0.8)
   DisclosureGroup(isExpanded:$expanded){
    VStack(alignment:.leading,spacing:9){
@@ -267,34 +284,66 @@ struct Home:View{
    VStack(alignment:.leading,spacing:3){Text(text).roundType(17);if !caption.isEmpty{Text(caption).roundType(14,.medium).foregroundColor(muted)}}
   }
  }
- @ViewBuilder var preferences:some View{
-  title("Аккаунт")
-  DisclosureGroup(isExpanded:$account){
-   VStack(alignment:.leading,spacing:14){
-  if m.uid.isEmpty{
-   Link("Получить код у @unitytokbot",destination:URL(string:"https://t.me/unitytokbot?start=login")!)
-   TextField("Код из Telegram",text:$m.code)
+ func userAvatar(_ size:CGFloat)->some View{
+  ZStack{
+   Circle().fill(blue.opacity(0.13))
+   if let photo=m.photo{
+    Image(uiImage:photo).resizable().scaledToFill()
+   }else if !m.displayName.isEmpty{
+    Text(m.displayName.split(separator:" ").prefix(2).map{String($0.prefix(1))}.joined().uppercased()).roundType(size*0.36).foregroundColor(blue)
+   }else{Image(systemName:m.uid.isEmpty ? "paperplane.fill":"person.fill").roundType(size*0.43).foregroundColor(blue)}
+  }.frame(width:size,height:size).clipShape(Circle()).overlay(Circle().stroke(blue.opacity(0.22)))
+ }
+ var identity:some View{
+  VStack(alignment:.leading,spacing:16){
+   Button{withAnimation(.easeInOut(duration:0.2)){account.toggle()}}label:{
+    HStack(spacing:14){
+     userAvatar(58)
+     VStack(alignment:.leading,spacing:5){
+      Text(m.uid.isEmpty ? "Войти через Telegram":m.displayName.isEmpty ? "Telegram":m.displayName).roundType(19).lineLimit(2)
+      Text(m.uid.isEmpty ? "Привязать аккаунт":m.username.isEmpty ? "ID "+m.uid:"@"+m.username).roundType(14,.medium).foregroundColor(muted)
+     }
+     Spacer()
+     Image(systemName:"chevron.down").rotationEffect(.degrees(account ? 180:0)).foregroundColor(muted)
+    }.contentShape(Rectangle())
+   }.buttonStyle(.plain)
+   if account{
+    Divider()
+    if m.uid.isEmpty{loginBox}else{
+     HStack{Label(m.admin ? "Администратор":"Аккаунт привязан",systemImage:"checkmark.seal.fill").foregroundColor(blue);Spacer();Text("ID "+m.uid).foregroundColor(muted)}.roundType(13)
+     HStack{
+      Button("Обновить профиль"){Task{await m.profile(force:true)}}.tint(blue)
+      Spacer()
+      Button("Выйти",role:.destructive){m.logout()}.tint(.red)
+     }.buttonStyle(.bordered)
+    }
+   }
+  }.card()
+ }
+ var loginBox:some View{
+  VStack(alignment:.leading,spacing:13){
+   Text("1. Запроси одноразовый код у бота.").roundType(15,.semibold)
+   Link(destination:URL(string:"https://t.me/unitytokbot?start=login")!){
+    HStack{Image(systemName:"paperplane.fill");Text("Открыть @unitytokbot");Spacer();Image(systemName:"arrow.up.right")}.padding(14).foregroundColor(blue).background(blue.opacity(0.1),in:Capsule())
+   }
+   Text("2. Вставь код в течение пяти минут.").roundType(15,.semibold)
+   TextField("Код из 12 символов",text:$m.code)
     .textContentType(.oneTimeCode).keyboardType(.asciiCapable)
     .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
-    .font(.system(.body,design:.monospaced)).submitLabel(.done).onSubmit{m.signIn()}
+    .font(.system(.body,design:.monospaced)).multilineTextAlignment(.center).submitLabel(.done).onSubmit{m.signIn()}
+    .padding(.vertical,16).background(Color.black,in:RoundedRectangle(cornerRadius:15))
    Button{
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
     m.signIn()
    }label:{
-    HStack{if m.signingIn{ProgressView().tint(.white)}
-     Text(m.signingIn ? "Проверка кода…" : "Привязать аккаунт").fontWeight(.semibold)
-    }.frame(maxWidth:.infinity,minHeight:32)
-   }.buttonStyle(.borderedProminent).tint(.blue).disabled(m.signingIn)
-   Text("Введи код из 12 символов в течение пяти минут.").font(.footnote).foregroundStyle(.secondary)
-  }else{
-   Text("Аккаунт · "+m.uid)
-
-    Button("Выйти",role:.destructive){m.logout()}
-   }
-   }.padding(.top,16)
-  }label:{
-   if m.admin{author}else{row("person.fill",m.uid.isEmpty ? "Войти через Telegram":"Telegram",m.uid.isEmpty ? "Привязать аккаунт":"ID "+m.uid)}
-  }.card()
+    HStack{if m.signingIn{ProgressView().tint(ink)};Text(m.signingIn ? "Проверка кода…":"Привязать аккаунт")}
+     .roundType(17).frame(maxWidth:.infinity,minHeight:50).foregroundColor(ink).background(blue,in:Capsule())
+   }.disabled(m.signingIn)
+  }
+ }
+ @ViewBuilder var preferences:some View{
+  title("Аккаунт")
+  identity
   if m.admin{
    title("Управление")
    VStack(spacing:12){
@@ -304,6 +353,8 @@ struct Home:View{
     Button("Опубликовать"){m.run{_ = try await m.call("publish",["build":m.build,"version":m.name,"url":m.link]);try await m.refresh();m.error="Обновление опубликовано"}}
    }.textFieldStyle(.roundedBorder).card()
   }
+  title("Установка")
+  Button{install=true}label:{row("signature","Подпись и установка","Apple ID, сертификат или IPA").card()}
   title("Обновления")
   VStack(alignment:.leading,spacing:16){
    Toggle(isOn:$auto){row("bell.fill","Автопроверка","При возврате в магазин")}.tint(.blue)
@@ -315,9 +366,9 @@ struct Home:View{
    row("trash","Очистить загрузки",m.file==nil ? "Нет текущей загрузки":"UnityTok "+version).card()
   }.disabled(m.busy)
   title("Помощь")
-  DisclosureGroup(isExpanded:$help){Text("Открой UnityTok в магазине и скачай IPA. В меню «Поделиться» выбери приложение для подписи. Если его нет в списке, сохрани IPA в «Файлы» и импортируй вручную.").foregroundColor(muted).padding(.top,8)}label:{row("signature","Как подписать IPA")}.card()
+  DisclosureGroup(isExpanded:$help){Text("Подпись нужна, чтобы iOS могла проверить приложение. Для Apple ID требуется AltStore Classic и AltServer. Для подписи на устройстве выбери свой .p12 и подходящий .mobileprovision.").foregroundColor(muted).padding(.top,8)}label:{row("signature","Как подписать IPA")}.card()
   title("О приложении")
-  Link(destination:URL(string:repo)!){row("info.circle","UnityStore 1.0.2","mentaldev · Исходный код").card()}
+  Link(destination:URL(string:repo)!){row("info.circle","UnityStore 1.0.3","mentaldev · Исходный код").card()}
  }
 }
 @main struct UnityStore:App{var body:some Scene{WindowGroup{Home()}}}
