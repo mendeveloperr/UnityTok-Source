@@ -13,7 +13,7 @@ export default {async fetch(r,e){
 export class Store extends DurableObject{
  async fetch(r){
  const db=this.ctx.storage, path=new URL(r.url).pathname;
- const latest=async()=>await db.get("latest")||{version:"",build:0,url:""};
+ const latest=async()=>await db.get("latest")||{version:"1.1.7",build:200,url:"https://github.com/mendeveloperr/UnityTok-Source/releases/download/v1.1.7/UnityTok-1.1.7-release.ipa",sha:"sha256:46093b356626c1b799af83bea0c6b94200654fda71c3c8fd0e4a54c8e0a85a37"};
  if(path==="/latest"){
   const manual=await latest();
   const cached=await db.get("cache");
@@ -44,17 +44,17 @@ export class Store extends DurableObject{
   if(await db.get("ban:"+uid))return json({});
   const text=(m.text||m.caption||"").trim(),[cmd,id]=text.split(/\s+/);
   const say=async msg=>{
-   const resp=await fetch("https://api.telegram.org/bot"+this.env.TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:uid,text:msg})});
+   const resp=await fetch("https://api.telegram.org/bot"+this.env.TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:uid,text:msg,...(msg.startsWith("Код входа")?{reply_markup:{inline_keyboard:[[{text:"Скопировать код",copy_text:{text:msg.split("\n")[1]}}]]}}:{})})});
    return json({},resp.ok?200:502);
   };
   if(cmd==="/start"||cmd==="/login"){
    const code=crypto.randomUUID().replaceAll("-","").slice(0,12);
    await db.put("otp:"+await hash(code),{uid,until:Date.now()+300000});
    await db.setAlarm(Date.now()+301000);
-   return say("Код входа в UnityStore на 5 минут\n"+code+"\nВводи его только в UnityStore. Никому не сообщай код."+(admin?"\n/admin — управление":""));
+   return say("Код входа в UnityStore на 5 минут\n"+code+"\nВводи его только в UnityStore. Никому не сообщай код.");
   }
-  if(!admin)return say("/login — привязать UnityStore");
-  if(cmd==="/admin")return say("/reviews — последние отзывы\n/delete ID — удалить отзыв\n/ban ID — заблокировать\n/unban ID — разблокировать\n/release 201 | 1.1.8 | https://… — обновить ссылку");
+  if(!admin)return json({});
+  if(cmd==="/admin")return say("/reviews — последние отзывы\n/delete ID — удалить отзыв\n/ban ID — заблокировать\n/unban ID — разблокировать\n/release 210 | 1.1.8 | https://… — обновить ссылку");
   if(cmd==="/reviews")return say([...(await db.list({prefix:"review:",reverse:true,limit:8})).values()].map(x=>x.key+" · "+x.uid+"\n"+x.text).join("\n\n")||"Отзывов пока нет.");
   if(cmd==="/delete"&&/^\d+-[a-f0-9]+$/.test(id)){await db.delete("review:"+id);return say("Готово.");}
   if(["/ban","/unban"].includes(cmd)&&/^[1-9]\d{3,15}$/.test(id)&&id!==owner){
@@ -65,7 +65,7 @@ export class Store extends DurableObject{
    const [build,v,url]=text.slice(8).split("|").map(x=>x.trim());
    return say(await publish(Number(build),v||"",url||"")?"Обновление опубликовано.":"Проверь номер сборки, версию и HTTPS-ссылку.");
   }
-  return say("Для прямой загрузки укажи HTTPS-ссылку на IPA через /release. Справка /admin");
+  return say("Для прямой загрузки укажи HTTPS-ссылку на IPA через /release.");
  }
  let uid,token;
  if(path==="/login"){

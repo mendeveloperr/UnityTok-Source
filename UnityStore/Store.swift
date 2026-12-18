@@ -36,12 +36,14 @@ enum Session {
  @Published var build=""
  @Published var name=""
  @Published var link=""
+ @Published var signingIn=false
  @Published var admin=false
  @Published var busy=false
  @Published var items:[DataMap]=[]
  @Published var file:URL?
  func call(_ route:String,_ body:DataMap=[:])async throws->DataMap{
   var r=URLRequest(url:URL(string:host+"/"+route)!)
+  r.timeoutInterval=15
   r.cachePolicy = .reloadIgnoringLocalCacheData
   if route != "latest"{
    r.httpMethod="POST";r.setValue("application/json",forHTTPHeaderField:"Content-Type")
@@ -63,7 +65,21 @@ enum Session {
  func refresh()async throws{
   let data=try await call("latest")
   version=data["version"] as? String ?? "";url=data["url"] as? String ?? "";digest=data["sha"] as? String ?? ""
-  if !Session.read().isEmpty{try await account(false)}
+  if !signingIn && !Session.read().isEmpty{try await account(false)}
+ }
+ func signIn(){
+  guard !signingIn else{return}
+  let raw=code.lowercased()
+  guard let range=raw.range(of:"(?<![a-z0-9])[a-f0-9]{12}(?![a-z0-9])",options:.regularExpression) else{
+   error="Скопируй 12 символов из сообщения @unitytokbot. Код действует пять минут."
+   return
+  }
+  code=String(raw[range]);signingIn=true;error=""
+  Task{
+   defer{signingIn=false}
+   do{try await account(true)}
+   catch{self.error=error.localizedDescription}
+  }
  }
  func account(_ login:Bool)async throws{
   let d=try await call(login ? "login":"me",["code":code.trimmingCharacters(in:.whitespacesAndNewlines)])
@@ -125,8 +141,19 @@ struct Home:View{
  Section("Telegram"){
   if m.uid.isEmpty{
    Link("Получить код у @unitytokbot",destination:URL(string:"https://t.me/unitytokbot?start=login")!)
-   SecureField("Одноразовый код",text:$m.code).textInputAutocapitalization(.never)
-   Button("Привязать аккаунт"){m.run{try await m.account(true)}}.disabled(m.code.isEmpty)
+   TextField("Код из Telegram",text:$m.code)
+    .textContentType(.oneTimeCode).keyboardType(.asciiCapable)
+    .textInputAutocapitalization(.never).autocorrectionDisabled().privacySensitive()
+    .font(.system(.body,design:.monospaced)).submitLabel(.done).onSubmit{m.signIn()}
+   Button{
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),to:nil,from:nil,for:nil)
+    m.signIn()
+   }label:{
+    HStack{if m.signingIn{ProgressView().tint(.white)}
+     Text(m.signingIn ? "Проверка кода…" : "Привязать аккаунт").fontWeight(.semibold)
+    }.frame(maxWidth:.infinity,minHeight:32)
+   }.buttonStyle(.borderedProminent).tint(.blue).disabled(m.signingIn)
+   Text("Введи код из 12 символов в течение пяти минут.").font(.footnote).foregroundStyle(.secondary)
   }else{
    Text("Аккаунт · "+m.uid)
    TextField("Отзыв о моде",text:$m.review,axis:.vertical).lineLimit(2...5)
@@ -140,8 +167,8 @@ struct Home:View{
   TextField("HTTPS-ссылка на IPA",text:$m.link).textInputAutocapitalization(.never)
   Button("Опубликовать"){m.run{_ = try await m.call("publish",["build":m.build,"version":m.name,"url":m.link]);try await m.refresh()}}
   Button("Обновить отзывы"){m.run{try await m.reviews()}}
-  ForEach(m.items.indices,id:\.self){i in
-   let x=m.items[i]
+  ForEach(Array(m.items.enumerated()),id:\.offset){entry in
+   let x=entry.element
    VStack(alignment:.leading){Text(x["uid"] as? String ?? "").font(.caption);Text(x["text"] as? String ?? "")}
    .swipeActions{Button("Удалить",role:.destructive){m.run{_ = try await m.call("delete",["key":x["key"] as? String ?? ""]);try await m.reviews()}}}
   }
@@ -150,8 +177,8 @@ struct Home:View{
  .alert("UnityStore",isPresented:Binding(get:{!m.error.isEmpty},set:{if !$0{m.error=""}})){Button("ОК"){m.error=""}}message:{Text(m.error)}
  .sheet(isPresented:$show){if let url=m.file{Share(file:url)}}
  .onAppear{m.run{try await m.refresh()}}
- .onChange(of:phase){p in if p == .active{m.run{try await m.refresh()}}}
- .onOpenURL{_ in m.run{try await m.refresh()}}
+ .onChange(of:phase){p in if p == .active && !m.uid.isEmpty{m.run{try await m.refresh()}}}
+ .onOpenURL{url in if url.host=="update"{m.run{try await m.refresh()}}}
  }
  }
 }
