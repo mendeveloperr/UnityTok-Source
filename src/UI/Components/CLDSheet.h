@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDSheet — small bottom sheet that springs up over the mod menu.
 // One presenter for every picker in the mod: single choice (optionally with
 // colour swatches), slider, per-item switch list, text field, action list.

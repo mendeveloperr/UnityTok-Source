@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «смехуятинка🤝🤣🥶» (2.1.19, owner): three jokes, on the reference mod's mechanisms in the mod's own code.
 //

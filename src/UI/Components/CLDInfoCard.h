@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import <UIKit/UIKit.h>
 
 // 2.1.17 (owner: «плашки при нажатии на бейджи более MD3 и не слопно»; photo: «⛔ Не рекомендуемый — Администрация … Причина»):

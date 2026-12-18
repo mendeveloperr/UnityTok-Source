@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.31 (owner: «сделай, чтобы огонёк продлевался и без входа в TikTok, если это возможно»). The reference wakes its own
 // process at the chosen minute with Android's exact alarm; iOS gives an app nothing like that. What iOS does give TikTok

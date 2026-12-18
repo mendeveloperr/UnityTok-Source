@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Адаптивный интерфейс» (feature.adaptiveUI) — BACK in 0.101 (owner: «верни функцию «адаптивный интерфейс», только
 // сделай переключения цветов очень плавными, без дёрганий, и чтобы они без перезагрузки применялись везде»).
 //

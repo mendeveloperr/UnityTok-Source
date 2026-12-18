@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import <UIKit/UIKit.h>
 
 // 2.1.27 (owner: «папки… интерфейс ты должен полностью у эталона взять»): the reference's window for anything more than a

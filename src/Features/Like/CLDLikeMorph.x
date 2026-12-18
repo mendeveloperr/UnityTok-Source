@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Like morph — tapping like on the feed's side button: the heart pops, flows into the
 // «Печенье» (cookie) shape while turning a fifth of a turn, and flows back into the
 // heart. One continuous path animation: both outlines are sampled at the same 160

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Accent tint — TikTok's own UI follows the mod's accent.
 //
 // TikTok's identity is a two-colour pair: brand red (#FE2C55: like heart, double-tap

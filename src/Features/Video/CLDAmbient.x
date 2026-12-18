@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Ambient-режим» (video.ambient, on by default; 2.1.5, owner: «как в YouTube: в зависимости от того, что происходит на
 // видео, перекрашивает чёрный фон при просмотре», photo 1). A video that does not fill the screen (a landscape clip with

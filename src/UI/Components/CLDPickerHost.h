@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Present from the existing scene after an outgoing sheet finishes closing.
 #import <UIKit/UIKit.h>
 @interface CLDPickerHost : NSObject

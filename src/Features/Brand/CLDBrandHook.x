@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDBrandHook — swaps TikTok's in-app splash logo for the Claudetok cloud.
 // The static system launch screen is handled at repack time (patched nib +
 // loose cld_splash_logo_cloud PNGs, see build/repack.sh); this covers the

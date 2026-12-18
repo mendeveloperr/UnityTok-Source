@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.10 (owner: «интерактивный выбор анимации листания, а не скучный список»): a small live feed. Its pages turn with
 // exactly the transforms CLDScrollAnim.x gives TikTok's feed (flat / stack / cube); it can be swiped with a finger, and

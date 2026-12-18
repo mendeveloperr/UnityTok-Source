@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Generated from the owner's cat photos (menu easter egg). ~600 px JPEGs, q66 (0.65: smaller dylib).
 // cat0 = original; cat1..8 added 0.53. A random one is shown each time.
 #pragma once

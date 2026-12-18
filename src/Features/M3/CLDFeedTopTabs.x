@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import "UTMotion.h"
 // The feed's top tabs as a capsule (feature.feedTopTabs, owner 0.42, photo 21): «Подписки /
 // Рекомендации / …» sit on one dark rounded plate, and the selected tab gets a lighter pill that

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Brand lock — a plain anti-rebrand guard, no crashes and no memory tricks.
 //
 // The mod's authorship line is baked into the binary (kBrand below). At launch its

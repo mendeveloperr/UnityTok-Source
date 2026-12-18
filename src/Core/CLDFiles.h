@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Where UnityTok keeps its files (0.58, owner: «разложи всё в папке UnityTok красиво, ничего не
 // ломая»). Everything lives under Documents/UnityTok (Files → On My iPhone → UnityTok → UnityTok):
 //   fonts/   imported fonts + emoji fonts        konata/  your konata picture / sound

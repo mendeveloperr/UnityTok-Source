@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Счётчик лайков истории» (story.likeCount, on by default; 2.1.4). 2.1.54 (owner: «в историях должно не количество
 // нажатий на лайк показываться, а сколько людей поставило лайк, и с отправкой то же самое»): under the story's heart

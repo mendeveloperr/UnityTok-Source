@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Цветная вспышка» (camera.colorFlash, on by default; 2.1.54, owner: «добавь цветную вспышку через A/B-флаги, в TikTok она
 // уже есть, но не у всех»). TikTok's camera has a selfie fill light with a colour panel (ACCRecordTorchServiceImplNew), shown

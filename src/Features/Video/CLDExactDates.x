@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Точные даты» (feature.exactDates, 0.70, owner: «точные даты и время публикаций в историях и
 // репостах вместо «2 дня назад»»). Display only: TikTok's own time labels show «12 нояб., 14:35»
 // (the year too when it is not this year), in the app language. Nothing is requested anywhere —

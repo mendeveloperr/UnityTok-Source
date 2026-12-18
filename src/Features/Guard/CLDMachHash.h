@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Shared, dependency-free Mach-O section hasher. The SAME code runs at build time on Linux
 // (over the dylib file) and at runtime on iOS (over the loaded image), so the two agree
 // byte-for-byte. Only the __TEXT segment sections are hashed — code and string/const

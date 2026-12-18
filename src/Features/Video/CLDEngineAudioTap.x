@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.7: the sound of the video for «Пропуск спонсоров» and «Вибрация в такт», read from TikTok's player itself
 // (CLDSponsorAudio.m, «TikTok's player audio processor»). When TikTok gives an engine its own audio processor (its

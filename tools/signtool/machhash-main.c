@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Build-time host tool: prints the __TEXT SHA-256 of a thin arm64 Mach-O dylib as hex.
 // Uses the SAME hasher the mod runs at launch, so the digest matches on device.
 //   cc -O2 -o cld-machhash tools/signtool/machhash-main.c src/Features/Guard/CLDMachHash.c

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDDownloadHUD — a themed bottom card showing download progress, mirroring the
 // "Видео · без водяного знака · N%" row from the styleguide. Lives in its own window.
 #import <UIKit/UIKit.h>

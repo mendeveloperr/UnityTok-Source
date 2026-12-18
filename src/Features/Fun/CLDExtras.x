@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // 0.45 batch (owner's list 0.42):
 //  • «Офлайн-видео» (offline.count: 0 = TikTok's own choice, else 1000 / 2500 / 5000 / 100000):
 //    TikTok's offline mode keeps its target in +[AWEOfflineVideoConfigUtils shouldDownloadCount]

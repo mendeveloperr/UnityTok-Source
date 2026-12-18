@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // Privacy (2.1.4, owner's list 22.11):
 //  • «Защита данных телефона» (privacy.protect): TikTok does not see the contacts, the location or which apps are

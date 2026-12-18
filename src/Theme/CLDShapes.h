@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDShapes — the signature scalloped "spark" shape used for icon chips,
 // verified badges and one of the avatar frames. r(θ) = R·(1 + amp·cos(nθ)).
 #import <UIKit/UIKit.h>

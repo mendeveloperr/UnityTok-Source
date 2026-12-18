@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Video seek bar as the download HUD's wave: AWEFeedPlayerBottomProgressBar (feed + video
 // detail, a slider) keeps its touch handling; its track views and TikTok's own thumb are hidden,
 // and a wave in the accent colour is drawn up to the played fraction, a thin flat line after it,

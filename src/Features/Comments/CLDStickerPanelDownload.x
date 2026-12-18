@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.61 (owner, photo 1: «кнопку скачать стикер поставь как системную, я обвёл куда, остальные кнопки подвинь»): in the
 // sticker's own sheet (AWEIMStickerPreviewPanelViewController: «Поделиться», «Сохранить») a «Скачать» button of the same

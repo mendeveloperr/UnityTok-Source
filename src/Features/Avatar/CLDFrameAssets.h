@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Generated (0.60, 0.65: 320 px) from the owner's frame pictures: decorative part only (backdrop, ring
 // and disc cut out), palette PNGs. cx/cy/r: where the AVATAR circle sits in the picture, in its pixels.
 #pragma once

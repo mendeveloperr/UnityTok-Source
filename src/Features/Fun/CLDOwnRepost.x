@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Репост своих видео» (repost.own, 2.1.7, owner: «добавь репост своих же видео, они должны репоститься как и обычные,
 // той же кнопкой»). TikTok's «Репост» button (the share panel's TTKUpvoteShareChannel, -prepareWithContext:) asks

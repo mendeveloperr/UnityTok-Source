@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Android emoji fonts on iOS (0.65, owner: «пусть мод сам рисует и Blobmoji — все эмодзи, даже те, что
 // только для Android»). Noto Color Emoji / Blobmoji ship as CBDT/CBLC — PNG bitmaps in Google's
 // tables, which iOS never draws. Their PNGs are moved, untouched, into Apple's own sbix table (what

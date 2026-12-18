@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Скруглённые обложки» (feature.roundCovers, radius covers.radius 4–24 pt): video covers in
 // profile grids, search results, sound / hashtag pages and other lists get rounded corners.
 //

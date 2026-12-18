@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Safe property read for TikTok's objects (0.55, owner's crash log 14:46: tapping a quoted
 // reply in a chat jumped into heap memory). Plain -valueForKey: falls back to reading an
 // instance variable when there is no getter; on Swift classes such a variable may be a

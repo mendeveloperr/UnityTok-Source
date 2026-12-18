@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Конаты» (feature.konata): three konatas hop along a wave just above the tab bar while a
 // video is on screen. Tap — sound (konata.volume, own sound ≤ 4 s), drag — throw them anywhere.
 #import <UIKit/UIKit.h>

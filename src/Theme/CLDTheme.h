@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDTheme — the single source of design tokens for the UIKit side.
 // Mirrors design/styleguide.html and docs/02-design-system.md.
 // Colours derive from the current accent (CLDSettings); surfaces derive

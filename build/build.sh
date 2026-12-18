@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+# UnityTok — modified version. Original code © 2025-2026 its original authors.
 # Compiles the Claudetok tweak to an arm64 dylib (+ .deb) with Theos.
 # Run (Linux / distrobox): bash $HOME/Claudetok/build/build.sh
 set -euo pipefail

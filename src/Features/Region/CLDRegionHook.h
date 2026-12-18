@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDRegionHook — region spoof: chosen country in the common params of feed/search
 // requests + geo display gates (see CLDRegionHook.x). Not SIM-based since 0.19.
 #import <Foundation/Foundation.h>

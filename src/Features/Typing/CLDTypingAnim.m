@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Typing animation (typing.style: 0 off, 1 «Подъём снизу», 2 «Размытие»; typing.speed ×).
 // Every text field / text view in the app (comments, DMs, search, video description, the
 // mod's own fields): each typed character appears with the chosen effect, as in the

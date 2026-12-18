@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.22 (owner: «переделай окошки при нажатии на бейдж на такие же, как в маргиТ»; «бейджи одного цвета, а при нажатии
 // окошко другого цвета»): the reference's dialog, drawn here. A card in the middle of the screen (up to 320 pt, 86 % of

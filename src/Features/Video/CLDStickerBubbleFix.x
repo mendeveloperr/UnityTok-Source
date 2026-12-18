@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.7 (owner: «если в видео есть отметка кого-либо и ты нажимаешь на неё, то она мгновенно закрывается»). A tap on a
 // mention sticker (TTKMentionStickerDisplayHandler -handleTapAtPoint:) builds a TTKStickerDisplayToolTipConfig (auto

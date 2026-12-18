@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.26: the colour window. The card is the info card's (centre of the screen, corners of 28, 24 pt inside, the screen
 // dimmed to 60 %); in it, as the reference draws its picker: the colour as a sample with its code, a square where

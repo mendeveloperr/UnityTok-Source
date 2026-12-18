@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.30 (owner: TikTok closes when a video is published; the system's crash list is a long way down in Settings): when
 // the app ends on an uncaught exception or a fatal signal, what happened is written to Library/Caches/UnityTok-crashes

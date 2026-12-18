@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Generated from the owner's files (D:\Загрузки\обнова: 5.png scaled to 216 px, konata_sound.mp3).
 // Default konata picture and tap sound; both can be replaced from the mod menu.
 #pragma once

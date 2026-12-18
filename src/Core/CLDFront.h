@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // 2.1.54 (owner: «мод в рандом момент зависает», «при заходе на профиль через поиск»): moving a view to the top marks
 // its parent for layout again. A layout hook that moved its views up on every pass (several of them in turn) never let
 // the layout settle, and the screen froze. These move only when the order is not already right.

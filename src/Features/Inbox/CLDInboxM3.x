@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Входящие в Material 3» (inbox.m3, on by default; 2.1.57, owner: «добавь все функции интерфейса Material 3 из эталона, прям
 // из исходников, например вкладка «Входящие»»). The reference's inbox, on TikTok's own rows (nothing is rebuilt, taps and

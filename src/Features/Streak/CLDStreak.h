@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDStreak — «Авто огонёк» для UnityTok (iOS)
 // Полная реализация обнаружения серий, проверки их состояния по актуальным данным TikTok,
 // ежедневного расписания, защиты от дублей, отправки реального стикера/текста и экрана настроек.

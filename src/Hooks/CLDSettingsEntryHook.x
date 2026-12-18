@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Mod settings entry points.
 //
 //  • Main "Settings and privacy" page (TTKSettingsViewController, modern

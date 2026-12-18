@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // Build-integrity lock. At launch the mod hashes its OWN __TEXT (code + literals) with the
 // shared hasher and verifies an ECDSA-P256 signature that the release pipeline wrote into the

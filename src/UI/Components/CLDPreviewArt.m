@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.30 (owner: «остальные превью меню эталона: телефон с ambient, кот, рамки»). The reference draws its settings as
 // small live pictures; these are UnityTok's own, of UnityTok's switches. A picture eases to the new state of a switch in

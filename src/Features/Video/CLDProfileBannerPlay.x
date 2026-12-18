@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Video banners in profiles play at once (0.90, owner: «сделай, что видео-баннеры прямо в профиле сразу
 // анимированные»). TikTok's profile background (TTKProfileBackGroundComponent, Swift on an ObjC base) keeps a
 // video banner as a still until its render state says autoPlay; the video itself is a TTKMediaPlayerViewController

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Юники» (feature.konata, owner 0.34; photos 5 / 6, «пример анимки.mp4»).
 //
 // While a video is on screen (feed or a video page; not under comments, share sheets or the

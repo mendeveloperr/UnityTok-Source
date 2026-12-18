@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import "UnityTokPreferences.h"
 // Avatar shapes — a device-local look: EVERY avatar the app shows (yours and
 // everyone else's) is masked into the chosen shape (circle / squircle / cookie /

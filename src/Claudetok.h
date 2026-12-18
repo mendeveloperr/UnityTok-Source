@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Claudetok.h — prototypes of the TikTok classes we touch.
 // We do not have TikTok headers; these declare only the members we use,
 // taken from the static class dump (docs/01, docs/_sig-settings.txt).

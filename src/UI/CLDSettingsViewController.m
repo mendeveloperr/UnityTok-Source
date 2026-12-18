@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import "UTMotion.h"
 #import "UnityTokPreferences.h"
 #import "CLDFiles.h"
@@ -3535,13 +3535,12 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     text.editable = NO;
     text.font = [UIFont systemFontOfSize:15];
     text.textContainerInset = UIEdgeInsetsMake(16, 16, 16, 16);
-    text.text = @"UnityTok — независимая модификация TikTok для iOS.\n\nПервоначальная база — SkyTok, © @nebeesny (небесный).\n\nИсходный код и условия использования доступны в файлах LICENSE и NOTICE открытого репозитория UnityTok.";
+    text.text = @"UnityTok — независимая модификация TikTok для iOS.\n\nОсновано на ранее существовавшем моде. Права на исходную базу принадлежат её авторам.\n\ngithub.com/mendeveloperr/UnityTok-Source";
     controller.view = text;
     [self.navigationController setNavigationBarHidden:NO animated:NO];
     [self.navigationController pushViewController:controller animated:YES];
 }
 
-// Signature at the bottom of the menu (ТЗ §3): «Название (версия) · TikTok · сделал @nebeesny · GPL-3 с доп. условиями».
 - (UIView *)signatureFooter {
     CLDTheme *t = CLDTheme.shared;
     UILabel *l = [UILabel new];
@@ -3549,7 +3548,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     l.textAlignment = NSTextAlignmentCenter;
     l.font = [t bodyFontOfSize:11 weight:UIFontWeightMedium];
     l.textColor = t.textMuted;
-    l.text = [NSString stringWithFormat:@"UnityTok %@ · TikTok %@\nUnityTok — независимая изменённая версия.\nСпасибо автору исходной базы @nebeesny.",
+    l.text = [NSString stringWithFormat:@"UnityTok %@ · TikTok %@\nUnityTok — независимая изменённая версия.\nСпасибо автору исходной базы.",
               CLDVersionString(), CLDTikTokVersionString()];
     return l;
 }

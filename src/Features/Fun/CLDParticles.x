@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Частицы» (2.1.48, owner: «добавь частицы: снег, листья, дождь, своя картинка, которые плавно падают в профиле/чатах,
 // мелкие, и просто падают»). particles.kind: 0 off, 1 snow, 2 leaves, 3 rain, 4 own picture (Documents/UnityTok/particles/

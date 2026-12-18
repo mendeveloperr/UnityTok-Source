@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Пропуск по фразам» by speech (2.1.7, owner: «пропуск рекламы не работает, добавь к нему так же пропуск по фразам»).
 // The user's phrases are looked for in TikTok's captions (CLDSponsorSkip.x, an exact block) and, with «Слушать речь» on,

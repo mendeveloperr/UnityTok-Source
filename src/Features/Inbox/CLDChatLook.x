@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Новый вид чатов» (always on since 2.1.6, owner: «убери переключатель… он должен быть всегда включён»; 2.1.4, owner: «чаты должны выглядеть точно так же, как на фото 9» —
 // Material You: a deep accent-toned page, the back button in a tonal circle, call / menu in tonal rounded squares,

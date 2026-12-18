@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Анимации» (0.93, owner: «больше анимаций и динамичности почти каждому действию — подписке, всем кнопкам; в меню
 // гибко всё настроить с красивыми превью»).
 //

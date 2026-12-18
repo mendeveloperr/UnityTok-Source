@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDTileGrid — the mod menu's section tiles laid out like iOS home-screen widgets (0.70, owner:
 // «зажимаешь в меню в любом свободном месте и двигаешь разделы, как на iOS; так же уменьшаешь размер
 // разделов, как виджет»).

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Без фона» for a custom badge picture (0.77): Apple's subject lifting, on the phone.
 // VNGenerateForegroundInstanceMaskRequest (Vision, iOS 17+) is public API but newer than the iOS 16.5
 // SDK the mod builds with, so it is reached at run time by its documented class and selectors:

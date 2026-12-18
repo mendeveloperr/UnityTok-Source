@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // Deleted text turns to dust (2.1.9, owner, video 3: «анимация удаления текста должна быть такая же как на 3 видео»):
 // the removed letters, drawn once into a small image, become specks of their own colour (a few take a red / green /

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Вибрация в такт» (vibe.beat, 2.1.4, owner: «телефон вибрирует в бит звука видео»).
 // TikTok's player does not hand its audio to anyone, so the beats are found in the post's own sound file:

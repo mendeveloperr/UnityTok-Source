@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Region override — every request except auth/security/device (CLDSpoofRequest) carries
 // the chosen country in its common parameters: the *_region fields, mcc_mnc,
 // content_language, tz_name and tz_offset. The account-level keys

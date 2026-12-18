@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDMorphLoader — Material-3-Expressive-style loading indicator: one filled shape that
 // morphs soft pentagon → oval → 8-point burst → rounded square → 9-point cookie → …
 // while it spins. The colour follows the background it sits on: a light tone of the

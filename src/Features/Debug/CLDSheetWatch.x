@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Is a system sheet (Files / share / photo or colour picker) on screen? Used by the always-running
 // effects (konatas, burn-in shift, background re-sync) to stand still meanwhile.
 // 0.62 (owner: «весь хлам с проводником убрать»): no hooks any more — no presentation hook, no

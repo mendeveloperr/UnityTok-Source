@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «ProMotion · 120 Гц» (fun.proMotion, owner 0.84: «принудительные 120 фпс в TikTok; на айфонах / айпадах
 // без 120 Гц функцию нельзя включить — пишет, что устройство не поддерживает»).
 //

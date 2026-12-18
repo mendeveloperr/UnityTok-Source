@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Анти-HDR» (video.antiHDR, 2.1.6, owner: «если видео в рекомендациях HDR, оно показывается как обычное, без бешеной
 // яркости»). An HDR video reaches the screen in three steps, and each is answered «no» while the switch is on:

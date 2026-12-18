@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // The owner's picture for the menu previews (2.1.31, sent for them). 180 px JPEG, q72.
 #pragma once
 static const unsigned char cld_preview_avatar_jpg[] = {

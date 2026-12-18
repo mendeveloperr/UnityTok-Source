@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // The thick caret (2.1.9, owner, video 3: «почему ты не изменил эту полоску при вводе текста? на толстую, с анимациями»):
 // in every text field and text view the system caret is replaced by a wide rounded bar that moves like a drop — its

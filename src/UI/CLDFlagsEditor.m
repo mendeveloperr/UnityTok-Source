@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Редактор флагов TikTok» (2.1.4): the experiment keys TikTok asked for in this session (CLDFlagsSeen, filled by the
 // BDABTestManager hook in CLDNoticeNames.x) with their values; a search on top. A tap: «Включить» (1), «Выключить» (0),

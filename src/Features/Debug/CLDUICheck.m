@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.62 (owner: «добавь детект логов странного отображения интерфейса»): every 20 s while the app is in front, the screen
 // on top is looked over for what a person would call «drawn wrong», and what is found goes to the server as a report

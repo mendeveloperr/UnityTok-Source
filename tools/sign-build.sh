@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+# UnityTok — modified version. Original code © 2025-2026 its original authors.
 #
 # Signs the compiled UnityTok.dylib so a modified build is rejected on device.
 # Run AFTER build.sh and BEFORE repack.sh:   bash tools/sign-build.sh

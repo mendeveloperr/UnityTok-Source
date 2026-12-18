@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import <UIKit/UIKit.h>
 // Ad hiding — filters paid ads («Реклама» / «Sponsored») out of the feed before
 // they are shown. Gated by feature.hideAds.

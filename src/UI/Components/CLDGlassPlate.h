@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.48 (owner: «вкладкам ликвид глас в меню мода добавь тоже эффект стекла, как на таббаре, пооптимизируй хорошо»;
 // «новый вид чатов сделай и под ликвид глас»): the tab bar's glass as a plate for any surface — a light live blur of what

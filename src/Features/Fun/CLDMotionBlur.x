@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Моушен блюр» (fun.motionBlur). 2.1.22 (owner: «откати моушен блюр до версии 2.1.18»): this is the 2.1.18 file again.
 // 2.1.17 (owner: «моушен блюр полностью переделай и возьми с the reference»): rebuilt on the reference's

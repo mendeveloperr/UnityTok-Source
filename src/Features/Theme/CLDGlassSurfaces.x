@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Liquid Glass on TikTok's own panels (0.85, design.style = 1).
 //
 // The comment panel (TTKCommentPanelViewController) becomes a glass sheet over the video: a glass

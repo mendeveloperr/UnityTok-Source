@@ -1,4 +1,4 @@
-# UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+# UnityTok — modified version. Original code © 2025-2026 its original authors.
 # Core/loc.tsv (ru<TAB>en<TAB>uk<TAB>be[<TAB>kk], one string per line (2.1.50: kk optional, empty = Russian), \n for new lines) →
 # Core/CLDLocTable.h. Run: python3 Core/gen-loc.py (from src/), before building.
 import io, os

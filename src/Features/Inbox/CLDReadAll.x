@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Прочитать всё» (feature.readAll): a long press on the «Входящие» tab asks for confirmation,
 // then reads everything with TikTok's own mark-read paths (class-dump 47.5.0):
 //   notices  -[TTKNoticeUnreadCountManager markReadForFilter:(long long)] for every inbox filter

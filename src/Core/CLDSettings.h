@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDSettings — central, persisted settings for every Claudetok feature.
 // Backed by an NSUserDefaults suite so all modules read/write one place.
 // (App-group migration handled later; a private suite works under sideload.)

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // Антивыгорание OLED (feature.oledShift).
 // 2.1.48 (owner: «при свайпах экран дёргается очень»; «улучши антивыгорание, пусть оно двигает элементы, но без багов, а

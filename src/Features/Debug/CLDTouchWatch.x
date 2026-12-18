@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.61 (owner: «зависание триггерится от каждого действия, ты просто не можешь нажимать ничего, те же частицы дождя
 // идут»; the server got no freeze report at all): a screen that takes no touch while the main thread still answers is

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDSurfaceView — the menu's surface: an opaque tonal fill (Material), soft shadow when elevated.
 // Add children to `contentView`. Call applyTheme after a mode/accent change.
 #import <UIKit/UIKit.h>

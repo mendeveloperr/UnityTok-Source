@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // generated from the owner's sponsor clips (original materials archive, sounds/) — the audio the «Пропуск спонсоров» matches.
 // Rubup, Musor Drop, Natria VPN: MP3, 44.1 kHz stereo, 5–7 s each.
 #pragma once

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Keychain access-group repair (0.56, owner: «через Sideloadly / iLoader не входит — слишком
 // много попыток»; «при входе по номеру телефона у всех»).
 //

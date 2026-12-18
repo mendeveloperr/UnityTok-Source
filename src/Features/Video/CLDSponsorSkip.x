@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Пропуск спонсор-блока» (sponsor.skip, 2.1.4, owner ТЗ 6.1: Rubup, Musor Drop, Natria VPN и другие).
 // Honest note: TikTok's player never hands its audio to anyone, so a live audio fingerprint of what plays is not

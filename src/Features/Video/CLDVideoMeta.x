@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Время и регион видео» (feature.videoMeta): next to the author's name on any video (feed,
 // video page opened from a profile / link) — how old the post is, short units, and the
 // country it was posted from: «21 ч (финляндия)» (owner's mock, 0.34).

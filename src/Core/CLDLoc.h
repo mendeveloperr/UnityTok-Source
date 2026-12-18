@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDLoc — the mod's interface language (app.language: "en" default, "ru", "uk", "be";
 // owner 0.42). Every user-facing string in the sources stays Russian and goes through CLDL():
 // the table (CLDLocTable.h, generated from Core/loc.tsv) gives the English / Ukrainian /

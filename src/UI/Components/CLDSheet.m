@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDSheet — see header. Floating card that springs up from the bottom,
 // rows fade in staggered, drag down / tap outside to close.
 #import <objc/runtime.h>

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Chat list rows: the green «online» dot is kept whole (owner 0.42, photo 18).
 // The avatar glow («Подсветка аватарок», inbox.avatarGlow) was removed entirely in 0.57 (owner).
 #import <UIKit/UIKit.h>

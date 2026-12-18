@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Пропуск спонсоров» by SOUND (2.1.6, owner: «по звуку распознаёт очень точно эти баннеры… я прикреплю звуки rubup,
 // musor drop, natria vpn»; «скип рекламы не работает»). The 2.1.4 version read the video's captions only, and most videos

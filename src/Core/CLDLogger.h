@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDLogger — single logging entry point for the whole mod.
 // Lines also go to an in-memory ring (last 500) so the user can copy them
 // from the mod menu during development (Дополнительно → Логи).

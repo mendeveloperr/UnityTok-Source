@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Profile tabs with «Новый вид профиля» (feature.m3Profile; owner 0.42, photo 1): TikTok's row
 // of tab icons sits on one rounded capsule, and the selected tab gets a tonal pill behind it
 // that flows to the next tab with a spring when you switch. TikTok's 2 pt underline is hidden;

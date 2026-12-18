@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Bundle ID check. Login and session ride on the Keychain group from the signature, which
 // follows the bundle id: installed as anything but com.zhiliaoapp.musically, the mod looks
 // broken (logged out, lost session). At launch the real id is logged (no sheet since 0.97).

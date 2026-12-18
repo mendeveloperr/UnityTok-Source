@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Скрытие интерфейса» (0.93, owner: «скрыть tako, скрывать разделы в верхнем таббаре, не ломая интерфейс;
 // в настройках — минималистичное превью с анимацией, как будет выглядеть»).
 //

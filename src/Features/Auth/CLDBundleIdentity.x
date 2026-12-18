@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Runtime Bundle ID compatibility, active for original and renamed installations (0.96).
 // Does not edit Info.plist, the signature, entitlements or security API results.
 // Only the main bundle is mapped; framework/extension bundle identities stay intact.

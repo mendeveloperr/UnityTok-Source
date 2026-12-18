@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDPreviewArt — live pictures at the top of a menu group (2.1.30, the reference's settings art). Each one reads the
 // switches it shows and moves to their new state when one of them changes, while the menu stays open.
 #import <UIKit/UIKit.h>

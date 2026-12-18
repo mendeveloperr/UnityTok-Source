@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDSettingsViewController — the UnityTok settings screen, opened from the
 // "Настройки мода" entry injected into TikTok's settings. Built entirely on
 // CLDTheme so it renders in the current mode/accent and re-themes live.

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.47 (owner: «в меню мода, где все разделы, вместо материал три формы должны быть картинки под раздел,
 // минималистичные, а в самих разделах уже как и сейчас»): a small flat picture per section of the menu, drawn in two

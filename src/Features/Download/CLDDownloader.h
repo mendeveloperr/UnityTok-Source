@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDDownloader — resolves the watermark-free video URL (or the sound's audio
 // URL) from an AWEAwemeModel and downloads it with progress. Video goes to
 // Photos; audio (Photos can't hold it) is handed to the share sheet so it can be

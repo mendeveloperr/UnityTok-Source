@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.7 (owner: «во входящих сверху нажимаешь на чью-то историю, а открывается первая в списке, а не та, которую ты
 // выбрал»). The story row of the inbox is TikTok's skylight: a tap on a cell (TTKInboxSkylightStoryCell, -didTapNode:

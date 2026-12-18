@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDBurnInGuard — OLED anti burn-in (feature.oledShift): the static elements over the video (feed buttons and caption,
 // tab bar) drift a couple of points every 20 s and dim while nothing is touched. Windows are never moved.
 #import <Foundation/Foundation.h>

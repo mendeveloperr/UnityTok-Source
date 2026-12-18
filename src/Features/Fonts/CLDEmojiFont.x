@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Шрифт эмодзи» (emoji.font: "" — TikTok's / Apple's, "twemoji", "noto", "blobmoji", "custom";
 // owner 0.42). The chosen font file lives in Documents/UnityTok/fonts/emoji-<name>.(ttf|otf|ttc).
 // The presets come from UnityTok's own server (0.61: re-made for iOS — Noto and Blobmoji were

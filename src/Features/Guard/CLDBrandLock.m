@@ -1,11 +1,11 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import "CLDBrandLock.h"
 #import "CLDLogger.h"
 
 // Authorship watermark. The features only run while this exact line is intact in the
 // binary; rebranding means editing it, which changes the hash and turns everything off.
 static const char kBrand[] =
-    "UnityTok — modified TikTok client. Original mod by nebeesny. "
+    "UnityTok — modified TikTok client. Based on a third-party mod. Credit belongs to its original authors. "
     "Do not rebrand or pass this off as your own work.";
 
 // FNV-1a (64-bit) over the bytes of kBrand (without the trailing NUL).
@@ -16,7 +16,7 @@ static uint64_t CLDFNV1a(const char *p, size_t n) {
 }
 
 // Hash of kBrand as published. Regenerate with tools when kBrand changes.
-#define CLD_BRAND_HASH 0x42BF0C54896E2E22ULL
+#define CLD_BRAND_HASH 0x866085F158ABEE5FULL
 
 BOOL CLDBrandOK(void) {
     static BOOL ok;

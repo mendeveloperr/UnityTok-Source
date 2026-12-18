@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Свой фон комментариев» (comments.bg, 2.1.4, owner: «фото, видео или GIF на фоне комментариев, можно в меню мода
 // поставить»). The file the user picked lives in Documents/UnityTok/background/ (comments.bg = its name). In the

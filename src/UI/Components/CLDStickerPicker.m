@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // The streak's «Что отправлять» (2.1.6, owner: «в огоньке должен открываться интерфейс для выбора одного стикера, который
 // будет скидываться, из твоих избранных; убери эти «стикер 1, 2»; должен быть мини-предпросмотр стикера»). A sheet: the

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.48 (owner: «когда подписываешься, сразу отписывается + у тебя в профиле не показывает подписку на него»): the journal
 // notes every follow and unfollow TikTok sends and how the server answered, so the next report shows who took it back

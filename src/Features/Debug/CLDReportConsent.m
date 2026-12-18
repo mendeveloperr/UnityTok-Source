@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // 2.1.54 (owner: «при первом входе в скайток добавь такое же окно, которое спрашивает, можно ли отправлять сведения о
 // крашах»; photo 1 of «апдейт 3»): once, a sheet from the bottom asks whether crash and freeze reports may go to the

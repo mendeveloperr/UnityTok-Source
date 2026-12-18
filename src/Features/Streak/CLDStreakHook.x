@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDStreakHook.x — Logos hooks for TikTok streak metadata discovery,
 // inbox chat list readiness, real TikTok sticker capture, and account switch safety.
 // Hooks NEVER send messages directly on UI render; all sending is governed strictly

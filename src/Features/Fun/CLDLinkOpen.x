@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // A TikTok web address handed to TikTok's own universal-link handling, as if iOS had delivered it (used by the feed
 // buttons, CLDFeedButtons.x). 2.1.56 (owner: «функцию ссылок не делай вообще, удали всё»): the tiktok://cld/<link>

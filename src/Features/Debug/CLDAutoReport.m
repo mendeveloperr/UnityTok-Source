@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Отчёты о сбоях» (privacy.autoReports, on by default; 2.1.48, owner: «если есть сильные просадки, лаги, краши, мемори
 // лики, лог автоматически присылается на сервер без нагрузки, потом ты их читаешь и чинишь; отправка тихая и почти не

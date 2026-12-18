@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // «Liquid Glass» design → TikTok's glass sheets + a full-screen feed under UnityTok's glass capsule (0.105; first 0.102, owner's video «ливкид глас.mp4»: the floating glass
 // tab bar of iOS 26 with every tab titled, the video running UNDER it with no black strip, the selected tab a lens
 // that can be held and dragged; «и так со всеми панелями»).

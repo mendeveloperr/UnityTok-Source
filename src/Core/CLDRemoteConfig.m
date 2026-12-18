@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // Small updates without a new build (2.1.52, owner: «сделай также, что мелкие обновления приходят без обновления
 // приложения»). The server's /config.json ({"v", "flags", "strings"}) is read at launch and every 30 minutes while the app

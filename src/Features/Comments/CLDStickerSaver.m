@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Comment stickers to Photos as a video or as a GIF (owner 0.42: «при скачивании видеостикера
 // качается фото, а не видео; добавь выбор — видео или гиф»).
 //

@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDAuthFix — repairs the app-group storage that re-signing breaks.
 //
 // WHY: the original app keeps shared state in the app group group.com.zhiliaoapp.shared.

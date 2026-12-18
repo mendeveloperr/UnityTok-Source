@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // 2.1.47 (owner: «мод нагревает телефон … не убирай анимации»): endless decorative animations ask for no more frames
 // than they need. A slow turn or glide looks the same at 60 Hz as at 120, a fade the same at 30; the screen can then
 // run at the video's rate instead of 120 Hz whenever such a layer is visible.

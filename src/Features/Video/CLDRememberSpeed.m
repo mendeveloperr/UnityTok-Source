@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Запоминать скорость» (speed.remember, 2.1.4, owner: «поставил 0.5, листаешь дальше — и там тоже 0.5»).
 // TikTok's players take the rate through -setPlaybackRate: / -setPlaybackSpeed: (AWEVideoPlayerController, IESOwnPlayer-

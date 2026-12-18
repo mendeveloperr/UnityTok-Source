@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // Chat folders (2.1.11, owner's photo: «ПАПКИ ЧАТОВ СДЕЛАЙ ТОЖЕ, прям такой же интерфейс делай»; ТЗ 6.7).
 // In the Inbox's filter row (TikTokIMImplSwift.DMInboxFilterBarCell) the folders come after TikTok's own filters as

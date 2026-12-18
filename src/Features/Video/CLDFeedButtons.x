@@ -1,4 +1,4 @@
-// UnityTok — modified version. Original code © 2025-2026 @nebeesny («небесный»). See LICENSE and NOTICE.
+// UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Feed side buttons (0.84), right under the search icon (owner's photo 9):
 //
 // «Режим настроения» (feature.mood, owner: «кнопка, где можно выбрать вайб — спокойный, энергичный или
