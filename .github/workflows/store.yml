@@ -1,7 +1,7 @@
 name: UnityStore
 on:
   push:
-    paths: ['UnityStore/icon.png','UnityStore/*.swift','.github/workflows/store.yml']
+    paths: ['UnityStore/*.png','UnityStore/*.swift','.github/workflows/store.yml']
 permissions:
   contents: read
 jobs:
@@ -15,11 +15,12 @@ jobs:
           mkdir -p "$app"
           xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios16.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -O UnityStore/Store.swift -o "$app/UnityStore"
           cp UnityStore/icon.png "$app/logo.png"
+          cp UnityStore/mentaldev.png UnityStore/unitytok.png "$app/"
           sips -z 120 120 UnityStore/icon.png --out "$app/AppIcon60@2x.png"
           sips -z 180 180 UnityStore/icon.png --out "$app/AppIcon60@3x.png"
           python3 - <<'PY'
           import plistlib
-          p=dict(CFBundleName="UnityStore",CFBundleIdentifier="app.unitytok.store",CFBundleExecutable="UnityStore",CFBundlePackageType="APPL",CFBundleVersion="2",CFBundleShortVersionString="1.0.1",MinimumOSVersion="16.0",UIDeviceFamily=[1],LSRequiresIPhoneOS=True,UILaunchScreen={},CFBundleSupportedPlatforms=["iPhoneOS"],CFBundleIconFiles=["AppIcon60"],CFBundleIcons={"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60"]}},CFBundleURLTypes=[{"CFBundleURLSchemes":["unitystore"]}])
+          p=dict(CFBundleName="UnityStore",CFBundleIdentifier="app.unitytok.store",CFBundleExecutable="UnityStore",CFBundlePackageType="APPL",CFBundleVersion="3",CFBundleShortVersionString="1.0.2",MinimumOSVersion="16.0",UIDeviceFamily=[1],LSRequiresIPhoneOS=True,UILaunchScreen={},CFBundleSupportedPlatforms=["iPhoneOS"],CFBundleIconFiles=["AppIcon60"],CFBundleIcons={"CFBundlePrimaryIcon":{"CFBundleIconFiles":["AppIcon60"]}},CFBundleURLTypes=[{"CFBundleURLSchemes":["unitystore"]}])
           plistlib.dump(p,open("Payload/UnityStore.app/Info.plist","wb"))
           PY
           codesign --force -s - "$app"

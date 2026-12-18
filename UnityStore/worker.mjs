@@ -6,6 +6,7 @@ export default {async fetch(r,e){
  if(path==="/telegram"){
   if(!e.HOOK || r.headers.get("X-Telegram-Bot-Api-Secret-Token")!==e.HOOK)return json({},403);
  }else if(!(await e.LIMIT.limit({key:r.headers.get("cf-connecting-ip")||"unknown"})).success)return json({},429);
+ if(!["/latest","/login","/me","/publish","/telegram"].includes(path))return json({},404);
  if(path!=="/latest" && r.method!=="POST")return json({},405);
  if(Number(r.headers.get("content-length")||1)>32000)return json({},413);
  return e.DB.getByName("main").fetch(r);
@@ -43,20 +44,23 @@ export class Store extends DurableObject{
   const uid=String(m.from.id),admin=uid===owner;
   if(await db.get("ban:"+uid))return json({});
   const text=(m.text||m.caption||"").trim(),[cmd,id]=text.split(/\s+/);
-  const say=async msg=>{
-   const resp=await fetch("https://api.telegram.org/bot"+this.env.TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:uid,text:msg,...(msg.startsWith("Код входа")?{reply_markup:{inline_keyboard:[[{text:"Скопировать код",copy_text:{text:msg.split("\n")[1]}}]]}}:{})})});
+  const say=async (msg,buttons=[])=>{
+   const layout=[...buttons,[{text:"Канал UnityTok",url:"https://t.me/unitytok"},{text:"Исходники",url:"https://github.com/mendeveloperr/UnityTok-Source"}]];
+   const payload={chat_id:uid,text:msg,parse_mode:"HTML",link_preview_options:{is_disabled:true},reply_markup:{inline_keyboard:layout}};
+   const resp=await fetch("https://api.telegram.org/bot"+this.env.TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
    return json({},resp.ok?200:502);
   };
+  if((cmd==="/start" && !id)||cmd==="/help"){
+   return say("<b>UnityStore</b>   ·   Вход через Telegram\n\nОткрой <b>Настройки → Аккаунт</b> в UnityStore. Запроси код и вставь его в поле входа.\n\n/login — получить код\n/help — как войти",[[{text:"Получить код",url:"https://t.me/unitytokbot?start=login"}]]);
+  }
   if(cmd==="/start"||cmd==="/login"){
    const code=crypto.randomUUID().replaceAll("-","").slice(0,12);
    await db.put("otp:"+await hash(code),{uid,until:Date.now()+300000});
    await db.setAlarm(Date.now()+301000);
-   return say("Код входа в UnityStore на 5 минут\n"+code+"\nВводи его только в UnityStore. Никому не сообщай код.");
+   return say("<b>UnityStore</b>   ·   Одноразовый код\n\n<code>"+code+"</code>\n\nСкопируй код и введи его в приложении в течение <b>5 минут</b>.\n\nНикому не передавай этот код.",[[{text:"Скопировать код",copy_text:{text:code}}]]);
   }
   if(!admin)return json({});
-  if(cmd==="/admin")return say("/reviews — последние отзывы\n/delete ID — удалить отзыв\n/ban ID — заблокировать\n/unban ID — разблокировать\n/release 210 | 1.1.8 | https://… — обновить ссылку");
-  if(cmd==="/reviews")return say([...(await db.list({prefix:"review:",reverse:true,limit:8})).values()].map(x=>x.key+" · "+x.uid+"\n"+x.text).join("\n\n")||"Отзывов пока нет.");
-  if(cmd==="/delete"&&/^\d+-[a-f0-9]+$/.test(id)){await db.delete("review:"+id);return say("Готово.");}
+  if(cmd==="/admin")return say("<b>UnityStore</b>   ·   Управление\n\n<b>Доступ к аккаунту</b>\n<code>/ban ID</code> — заблокировать\n<code>/unban ID</code> — вернуть доступ\n\n<b>Стабильная версия</b>\n<code>/release 210 | 1.1.8 | https://…</code>\nУкажи сборку, версию и прямой адрес IPA.");
   if(["/ban","/unban"].includes(cmd)&&/^[1-9]\d{3,15}$/.test(id)&&id!==owner){
    if(cmd==="/ban")await db.put("ban:"+id,true);else await db.delete("ban:"+id);
    return say(cmd==="/ban"?"Пользователь заблокирован в UnityStore.":"Блокировка снята.");
@@ -81,15 +85,7 @@ export class Store extends DurableObject{
  if(await db.get("ban:"+uid))return json({},403);
  if(token)await db.put("session:"+await hash(token),{uid,until:Date.now()+2592000000});
  if(path==="/login"||path==="/me")return json({uid,admin:uid===owner,token});
- if(path==="/review"){
-  const text=String(b.text||"").trim();
-  if(!text||text.length>360)return json({},400);
-  const key=Date.now()+"-"+crypto.randomUUID().slice(0,6);
-  await db.put("review:"+key,{key,text,uid});return json({ok:true});
- }
  if(uid!==owner)return json({},403);
- if(path==="/reviews")return json({items:[...(await db.list({prefix:"review:",reverse:true,limit:100})).values()]});
- if(path==="/delete"){await db.delete("review:"+b.key);return json({ok:true})}
  if(path==="/publish"&&await publish(Number(b.build),String(b.version||""),String(b.url||"")))return json({ok:true});
  return json({},400);
  }
