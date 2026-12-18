@@ -58,7 +58,7 @@ export class Store extends DurableObject{
    return json({},resp.ok?200:502);
   };
   if(cmd==="/start" && !id){
-   return say("<b>UnityStore</b>   ·   Вход через Telegram\n\nОткрой <b>Настройки → Аккаунт</b> в UnityStore. Запроси код и вставь его в поле входа.\n\n/login — получить код",[[{text:"Получить код",url:"https://t.me/unitytokbot?start=login"}]]);
+   return say("<b>UnityStore</b>   ·   Вход через Telegram\n\nОткрой <b>Настройки → Аккаунт</b> в UnityStore. Запроси код и вставь его в поле входа.",[[{text:"Получить код",url:"https://t.me/unitytokbot?start=login"}]]);
   }
   if(cmd==="/start"||cmd==="/login"){
    const code=crypto.randomUUID().replaceAll("-","").slice(0,12);
