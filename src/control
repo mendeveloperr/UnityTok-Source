@@ -1,0 +1,9 @@
+Package: local.unitytok.tweak
+Name: UnityTok
+Version: 1.1.8-beta-1
+Architecture: iphoneos-arm
+Description: UnityTok — customizable playback, appearance and privacy settings for TikTok
+Author: nebeesny
+Maintainer: UnityTok
+Section: Tweaks
+Depends: mobilesubstrate

@@ -1,0 +1,482 @@
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#import "CLDTheme.h"
+#import "CLDSafeKV.h"
+#import "CLDSettings.h"
+extern id UTVisibleEngine(UIWindow *window);
+extern void CLDOpenTikTokURL(NSURL *);
+extern BOOL CLDModDisabled(void);
+
+#import "CLDVersion.h"
+#import "UTAccount.h"
+#import <objc/message.h>
+static UIWindow *UTWindow(void){
+    for(UIWindowScene *scene in UIApplication.sharedApplication.connectedScenes)
+        if([scene isKindOfClass:UIWindowScene.class] && scene.activationState==UISceneActivationStateForegroundActive && scene.keyWindow)return scene.keyWindow;
+    return nil;
+}
+static void UTIntro(void){
+    static BOOL shown;
+    UIWindow *w=UTWindow();if(shown||!w)return;shown=YES;
+    UIView *view=[[UIView alloc]initWithFrame:w.bounds];view.backgroundColor=UIColor.blackColor;
+    view.userInteractionEnabled=NO;view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
+    UIImageView *logo=[[UIImageView alloc]initWithImage:[UIImage imageNamed:@"UTPrimary60"]?:[UIImage imageNamed:@"cld_icon_mono"]];
+    logo.bounds=CGRectMake(0,0,108,108);logo.center=CGPointMake(CGRectGetMidX(w.bounds),CGRectGetMidY(w.bounds)-30);
+    logo.layer.cornerRadius=25;logo.clipsToBounds=YES;[view addSubview:logo];
+    UILabel *label=[[UILabel alloc]initWithFrame:CGRectMake(12,CGRectGetMaxY(logo.frame)+18,w.bounds.size.width-24,42)];
+    label.text=@"Добро пожаловать в UnityTok";label.textAlignment=NSTextAlignmentCenter;label.textColor=UIColor.whiteColor;
+    label.font=[UIFont boldSystemFontOfSize:20];label.adjustsFontSizeToFitWidth=YES;[view addSubview:label];[w addSubview:view];
+    if(!UIAccessibilityIsReduceMotionEnabled()){
+        logo.transform=CGAffineTransformMakeScale(.55,.55);label.alpha=0;
+        [UIView animateWithDuration:.48 delay:0 usingSpringWithDamping:.83 initialSpringVelocity:0 options:0 animations:^{logo.transform=CGAffineTransformIdentity;label.alpha=1;} completion:nil];
+    }
+    [UIView animateWithDuration:.28 delay:1.04 options:0 animations:^{view.alpha=0;} completion:^(BOOL done){[view removeFromSuperview];}];
+}
+static void UTUpdates(void){
+    static CFTimeInterval checked;
+    if(checked && CACurrentMediaTime()-checked<14400)return;
+    checked=CACurrentMediaTime();
+    NSURL *url=[NSURL URLWithString:@"https://unitystore-118.nity-ok.workers.dev/latest"];
+    [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
+        if(!data || data.length>4096)return;
+        NSDictionary *j=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if(![j isKindOfClass:NSDictionary.class] || ![j[@"build"] isKindOfClass:NSNumber.class] || [j[@"build"] integerValue]<=CLD_BUILD || ![j[@"version"] isKindOfClass:NSString.class])return;
+        dispatch_async(dispatch_get_main_queue(),^{
+            UIViewController *vc=UTWindow().rootViewController;
+            if(!vc.viewIfLoaded.window || vc.presentedViewController){checked=0;return;}
+            NSURL *store=[NSURL URLWithString:@"unitystore://update"];
+            BOOL found=[UIApplication.sharedApplication canOpenURL:store];
+            UIAlertController *a=[UIAlertController alertControllerWithTitle:[@"Доступна версия " stringByAppendingString:j[@"version"]] message:found?@"Обновить UnityTok через UnityStore?":@"Скачай UnityStore в нашем Telegram-канале." preferredStyle:UIAlertControllerStyleAlert];
+            [a addAction:[UIAlertAction actionWithTitle:@"Позже" style:UIAlertActionStyleCancel handler:nil]];
+            [a addAction:[UIAlertAction actionWithTitle:found?@"Открыть UnityStore":@"Перейти в Telegram" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+                [UIApplication.sharedApplication openURL:found?store:[NSURL URLWithString:@"https://t.me/unitytok"] options:@{} completionHandler:nil];
+            }]];
+            [vc presentViewController:a animated:YES completion:nil];
+        });
+    }] resume];
+}
+static NSMapTable *utSimpleViews;
+static void UTSimple(UIView *root){
+    if(![CLDSettings.shared boolForKey:@"feed.simple"] || !root){
+        for(UIView *v in utSimpleViews)v.alpha=[[utSimpleViews objectForKey:v] doubleValue];
+        utSimpleViews=nil;return;
+    }
+    if(!utSimpleViews)utSimpleViews=[NSMapTable weakToStrongObjectsMapTable];
+    NSMutableArray *q=[root.subviews mutableCopy];
+    for(NSUInteger i=0;i<q.count && i<700;i++){
+        UIView *v=q[i];NSString *name=NSStringFromClass(v.class);
+        if([name containsString:@"PlayInteractionUserAvatar"] || [name containsString:@"PlayInteractionMusic"] || [name containsString:@"MusicTitle"] || [name containsString:@"MusicMarquee"]){
+            if(![utSimpleViews objectForKey:v])[utSimpleViews setObject:@(v.alpha) forKey:v];v.alpha=0;
+        }else if(!v.hidden && v.alpha>.01 && q.count<700)[q addObjectsFromArray:v.subviews];
+    }
+}
+static NSString *UT8String(id object) {
+    if([object isKindOfClass:NSString.class])return object;
+    return [object isKindOfClass:NSNumber.class]?[object stringValue]:@"";
+}
+static double UT8Number(id object,NSString *name) {
+    id v=CLDSafeKV(object,name);
+    return [v respondsToSelector:@selector(doubleValue)]?[v doubleValue]:0;
+}
+static UIView *UT8Find(UIView *root,NSArray *names,int depth) {
+    if(!root || root.hidden || root.alpha<.02 || depth<0)return nil;
+    if([names containsObject:NSStringFromClass(root.class)] && root.bounds.size.width>16 &&
+       CGRectIntersectsRect([root convertRect:root.bounds toView:root.window],root.window.bounds))return root;
+    if(root.window && !CGRectIntersectsRect([root convertRect:root.bounds toView:root.window],root.window.bounds) && root.clipsToBounds)return nil;
+    for(UIView *child in root.subviews.reverseObjectEnumerator){
+        UIView *hit=UT8Find(child,names,depth-1);
+        if(hit)return hit;
+    }
+    return nil;
+}
+
+extern id CLDPlayingEngine(void);
+static NSString *UTCaption(id post){
+    for(NSString *key in @[@"descriptionString",@"captionWithLineBreaks",@"desc"]){
+        NSString *v=UT8String(CLDSafeKV(post,key));
+        if(v.length)return v;
+    }
+    return @"";
+}
+static NSString *UTVideoID(id post){
+    NSString *v=UT8String(CLDSafeKV(post,@"itemID"));
+    return v.length?v:UT8String(CLDSafeKV(post,@"awemeID"));
+}
+// Match a numbered episode, never just a number or a generic tag.
+static NSArray *UT8Episode(NSString *text){
+    if(!text.length || text.length>6000)return nil;
+    static NSRegularExpression *rx,*ordinal;
+    static NSArray *words;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        words=@[@"перв",@"втор",@"трет",@"четверт",@"пят",@"шест",@"седьм",@"восьм",@"девят",@"десят"];
+        ordinal=[NSRegularExpression regularExpressionWithPattern:@"(?<![\\p{L}])((?:перв|втор|трет|четверт|пят|шест|седьм|восьм|девят|десят))(?:ая|ья|ий|ый|ой|ую|ью|ей|ье|ое|я)(?![\\p{L}])" options:0 error:nil];
+        rx=[NSRegularExpression regularExpressionWithPattern:@"(?<![\\p{L}\\d])(?:(часть|части|частью|серия|серии|эпизод|part|episode|pt|ч\\.|сер\\.)\\s*[№#.:\\-]?\\s*(\\d{1,3})|(\\d{1,3})\\s*(?:-?(?:я|ая|ый|ой)\\s*)?(часть|части|частью|серия|серии|эпизод))(?![\\p{L}\\d])" options:NSRegularExpressionCaseInsensitive error:nil];
+    });
+    text=[[text lowercaseString] stringByReplacingOccurrencesOfString:@"ё" withString:@"е"];
+    for(NSTextCheckingResult *match in [ordinal matchesInString:text options:0 range:NSMakeRange(0,text.length)].reverseObjectEnumerator){
+        NSUInteger n=[words indexOfObject:[text substringWithRange:[match rangeAtIndex:1]]];
+        if(n!=NSNotFound)text=[text stringByReplacingCharactersInRange:match.range withString:@(n+1).stringValue];
+    }
+    NSTextCheckingResult *m=[rx firstMatchInString:text options:0 range:NSMakeRange(0,text.length)];
+    if(!m)return nil;
+    BOOL reverse=[m rangeAtIndex:1].location==NSNotFound;
+    NSInteger number=[[text substringWithRange:[m rangeAtIndex:reverse?3:2]] integerValue];
+    if(number<1||number>=999)return nil;
+    NSString *kind=[text substringWithRange:[m rangeAtIndex:reverse?4:1]];
+    NSString *title=[text stringByReplacingCharactersInRange:m.range withString:@" "];
+    title=[title stringByReplacingOccurrencesOfString:@"[#@]\\S+|[^\\p{L}\\d ]+" withString:@" " options:NSRegularExpressionSearch range:NSMakeRange(0,title.length)];
+    title=[title stringByReplacingOccurrencesOfString:@"\\s+" withString:@" " options:NSRegularExpressionSearch range:NSMakeRange(0,title.length)];
+    title=[title stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if([kind hasPrefix:@"част"])kind=@"часть";
+    if([kind hasPrefix:@"сер"])kind=@"серия";
+    return @[title,@(number),kind];
+}
+@interface UT8Posts:NSObject
+- (instancetype)initWithUserID:(NSString *)uid;
+- (void)refreshWithCompletion:(void (^)(void))callback;
+@end
+static char utSeriesKey;
+static __weak UIViewController *utFeedHost;
+id UTCurrentFeedPlayer(void) {
+    return NSThread.isMainThread && utFeedHost.viewIfLoaded.window ? CLDSafeKV(utFeedHost,@"currentPlayer") : nil;
+}
+
+// A search initiated by the episode button is consumed once, in the same window.
+static NSString *utQuery;
+static __weak UIWindow *utQueryWindow;
+static CFTimeInterval utQueryUntil;
+static UITextField *UTSearchField(UIView *root,int depth){
+    if(!root || root.hidden || depth<0 || root.alpha<.01)return nil;
+    if([root isKindOfClass:UITextField.class] && ![(UITextField *)root isSecureTextEntry])return (UITextField *)root;
+    for(UIView *child in root.subviews){
+        UITextField *field=UTSearchField(child,depth-1);
+        if(field)return field;
+    }
+    return nil;
+}
+@protocol UTSearchSubmit <NSObject>
+- (void)searchButtonTapped;
+@end
+static void UTSubmitEpisode(UIViewController *vc){
+    if(!utQuery.length || !utQueryWindow || vc.viewIfLoaded.window!=utQueryWindow || CACurrentMediaTime()>utQueryUntil)return;
+    UIView *container=CLDSafeKV(vc,@"searchBarContainerView");
+    if(![container isKindOfClass:UIView.class])container=nil;
+    UIView *bar=UT8Find(vc.view,@[@"AWESearchBar",@"UISearchBar",@"TUXSearchBar"],18);
+    UITextField *field=UTSearchField(container,10) ?: UTSearchField(bar,10);
+    if(!field){
+        UITextField *candidate=UTSearchField(vc.view,14);
+        if(candidate.isFirstResponder && [candidate convertRect:candidate.bounds toView:utQueryWindow].origin.y<190)field=candidate;
+    }
+    if(!field || !field.window)return;
+    if(field.text.length && ![field.text isEqual:utQuery]){utQuery=nil;return;}
+    NSString *q=utQuery;utQuery=nil;
+    if(!field.text.length){field.text=q;[field sendActionsForControlEvents:UIControlEventEditingChanged];}
+    dispatch_async(dispatch_get_main_queue(),^{
+        if(!field.window || ![field.text isEqual:q] || !vc.viewIfLoaded.window)return;
+        if([vc respondsToSelector:@selector(searchButtonTapped)])[(id<UTSearchSubmit>)vc searchButtonTapped];
+        else if([field.delegate respondsToSelector:@selector(textFieldShouldReturn:)])[field.delegate textFieldShouldReturn:field];
+    });
+}
+%hook AWESearchViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    if(!utQuery.length || CACurrentMediaTime()>utQueryUntil)return;
+    __weak UIViewController *weak=(UIViewController *)self;
+    NSString *pending=utQuery;
+    for(NSNumber *delay in @[@50,@250,@600,@1100]){
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,delay.integerValue*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            if(weak && pending==utQuery)UTSubmitEpisode(weak);
+        });
+    }
+}
+%end
+
+static NSString *UTResumeKey(void){
+    return [@"ut.resume." stringByAppendingString:UTAccount.shared.currentUID?:@"guest"];
+}
+static NSDictionary *utPending;
+static CFTimeInterval utDeadline;
+static void UTProgress(UIViewController *vc){
+    static CFTimeInterval last;
+    if(!vc.viewIfLoaded.window || vc.presentedViewController || CACurrentMediaTime()-last<1)return;
+    last=CACurrentMediaTime();UTSimple(vc.view);
+    if(![CLDSettings.shared boolForKey:@"feed.resume"]){utPending=nil;return;}
+    id model=CLDSafeKV(vc,@"currentPlayingAweme")?:CLDSafeKV(vc,@"currentAweme");
+    NSString *item=UTVideoID(model),*author=UT8String(CLDSafeKV(CLDSafeKV(model,@"author"),@"uniqueID"));
+    if(!item.longLongValue || !author.length)return;
+    NSString *key=UTResumeKey();
+    NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
+    static BOOL offered;
+    if(!offered){
+        offered=YES;
+        NSDictionary *saved=[d dictionaryForKey:key];
+        if(saved){
+            utPending=saved;utDeadline=last+20;
+            UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Продолжить просмотр?" message:[NSString stringWithFormat:@"@%@ · %ld с",saved[@"author"],(long)[saved[@"time"] integerValue]] preferredStyle:UIAlertControllerStyleAlert];
+            [a addAction:[UIAlertAction actionWithTitle:@"Пропустить" style:UIAlertActionStyleCancel handler:^(UIAlertAction *act){utPending=nil;}]];
+            [a addAction:[UIAlertAction actionWithTitle:@"Продолжить" style:UIAlertActionStyleDefault handler:^(UIAlertAction *act){
+                utPending=saved;utDeadline=CACurrentMediaTime()+20;
+                if(![item isEqual:saved[@"id"]])CLDOpenTikTokURL([NSURL URLWithString:[NSString stringWithFormat:@"https://www.tiktok.com/@%@/video/%@",saved[@"author"],saved[@"id"]]]);
+            }]];
+            [vc presentViewController:a animated:YES completion:nil];return;
+        }
+    }
+    id e=UTVisibleEngine(vc.view.window);
+    double time=UT8Number(e,@"currentPlaybackTime"),duration=UT8Number(e,@"duration");
+    if(utPending && last>utDeadline)utPending=nil;
+    if(utPending){
+        if(![item isEqual:utPending[@"id"]] || duration<1)return;
+        SEL seek=NSSelectorFromString(@"setCurrentPlaybackTime:complete:");
+        if([e respondsToSelector:seek]){
+            double t=[utPending[@"time"] doubleValue];utPending=nil;
+            if(t>0 && t<duration)((void(*)(id,SEL,double,id))objc_msgSend)(e,seek,t,nil);
+        }
+        return;
+    }
+    if(time>2 && duration>time+2)[d setObject:@{@"id":item,@"author":author,@"time":@(time)} forKey:key];
+    else if(duration>1 && time>=duration-2)[d removeObjectForKey:key];
+}
+@interface UT8Series:NSObject
+@property(nonatomic,weak) UIViewController *host;
+@property(nonatomic,strong) UIButton *button;
+@property(nonatomic,strong) NSTimer *timer;
+@property(nonatomic,strong) id posts;
+@property(nonatomic,copy) NSString *item,*title,*uid,*kind;
+@property(nonatomic) NSInteger number;
+@property(nonatomic) BOOL requested,done;
+@property(nonatomic) CFTimeInterval started,lastProbe,lastValid;
+@end
+@implementation UT8Series
+-(void)clear {
+    [self.button removeFromSuperview]; self.button=nil; self.posts=nil;self.item=nil;
+    self.number=0;self.requested=NO;self.done=NO;
+}
+-(void)open {
+    if(!self.host.viewIfLoaded.window || !self.number)return;
+    id current=CLDSafeKV(self.host,@"currentPlayingAweme")?:CLDSafeKV(self.host,@"currentAweme");
+    if(![self.item isEqual:UTVideoID(current)])return;
+    id list=CLDSafeKV(self.posts,@"dataSource");
+    if(![list isKindOfClass:NSArray.class] || ![list count])list=CLDSafeKV(self.posts,@"originDataSource");
+    NSURL *url=nil;
+    if([list isKindOfClass:NSArray.class]) for(id post in [list copy]){
+        NSArray *part=UT8Episode(UTCaption(post));
+        if(!part || [part[1] integerValue]!=self.number+1)continue;
+        BOOL shared=NO;
+        for(NSString *word in [self.title componentsSeparatedByString:@" "])
+            if(word.length>=5 && [part[0] localizedCaseInsensitiveContainsString:word]){shared=YES;break;}
+        if(!shared && self.title.length>=3 && ![self.title isEqual:UT8String(CLDSafeKV(CLDSafeKV(current,@"author"),@"uniqueID"))] && ![part[0] localizedCaseInsensitiveContainsString:self.title] &&
+           (![part[0] length] || ![self.title localizedCaseInsensitiveContainsString:part[0]]))continue;
+        id author=CLDSafeKV(post,@"author");
+        NSString *handle=UT8String(CLDSafeKV(author,@"uniqueID"));
+        NSString *item=UTVideoID(post);
+        if(!handle.length || item.longLongValue<=0 || ![UT8String(CLDSafeKV(author,@"userID")?:CLDSafeKV(author,@"uid")) isEqual:self.uid])continue;
+        url=[NSURL URLWithString:[NSString stringWithFormat:@"https://www.tiktok.com/@%@/video/%lld",[handle stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet],item.longLongValue]];
+        if(url)break;
+    }
+    if(!url){
+        NSURLComponents *c=[NSURLComponents componentsWithString:@"https://www.tiktok.com/search"];
+        NSString *query=[NSString stringWithFormat:@"%@ %@ %ld",self.title,self.kind,(long)self.number+1];
+        utQuery=query;utQueryUntil=CACurrentMediaTime()+4;
+        utQueryWindow=self.host.viewIfLoaded.window;
+        c.queryItems=@[[NSURLQueryItem queryItemWithName:@"q" value:query],
+                       [NSURLQueryItem queryItemWithName:@"keyword" value:query]];
+        url=c.URL;
+    }
+    [self.button removeFromSuperview];self.done=YES;
+    if(url)CLDOpenTikTokURL(url);
+}
+-(void)tick {
+    UIViewController *vc=self.host;
+    if(!vc){[self.timer invalidate];return;}
+    UIWindow *w=vc.viewIfLoaded.window;
+    if(!w || w.hidden || vc.presentedViewController || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive ||
+       ![CLDSettings.shared boolForKey:@"feed.nextPart"]){[self clear];return;}
+    id model=CLDSafeKV(vc,@"currentPlayingAweme")?:CLDSafeKV(vc,@"currentAweme");
+    NSString *item=UTVideoID(model);
+    if(!item.length){[self clear];return;}
+    if(![item isEqual:self.item]){
+        [self clear];self.item=item;self.started=CACurrentMediaTime();self.lastProbe=self.lastValid=0;
+        self.title=UTCaption(model);
+        id author=CLDSafeKV(model,@"author");
+        self.uid=UT8String(CLDSafeKV(author,@"userID")?:CLDSafeKV(author,@"uid"));
+        NSString *handle=UT8String(CLDSafeKV(author,@"uniqueID"));
+        NSArray *ep=UT8Episode(self.title);
+        if(ep){
+            self.title=[ep[0] length]?ep[0]:(handle.length?handle:UT8String(CLDSafeKV(author,@"nickname")));
+            self.number=[ep[1] integerValue];self.kind=ep[2];
+        }
+    }
+    if(self.done)return;
+    if(!self.number && CACurrentMediaTime()-self.lastProbe>=1.0){
+        self.lastProbe=CACurrentMediaTime();
+        NSArray *fresh=UT8Episode(UTCaption(model));
+        if(fresh){
+            self.kind=fresh[2];self.number=[fresh[1] integerValue];self.title=fresh[0];
+        }
+    }
+    else if(!self.number)return;
+    if(!self.number){
+        UILabel *caption=(id)UT8Find(vc.view,@[@"TTKMediaSubtitleLabel"],17);
+        NSArray *ep=[caption isKindOfClass:UILabel.class]?UT8Episode(caption.text):nil;
+        if(ep){self.kind=ep[2];self.number=[ep[1] integerValue];if(!self.title.length)self.title=ep[0];}
+    }
+    if(!self.number)return;
+    if(!self.title.length)self.title=UT8String(CLDSafeKV(CLDSafeKV(model,@"author"),@"uniqueID")) ?: @"";
+    if(!self.kind.length)self.kind=@"часть";
+    if(self.title.length>100)self.title=[self.title substringWithRange:[self.title rangeOfComposedCharacterSequencesForRange:NSMakeRange(0,100)]];
+    id engine=UTVisibleEngine(w) ?: CLDPlayingEngine();
+    double duration=UT8Number(engine,@"duration"), now=UT8Number(engine,@"currentPlaybackTime");
+    id player=UTCurrentFeedPlayer();
+    if(!(now>0))now=UT8Number(player,@"currentPlaybackTime");
+    if(!(now>0))now=UT8Number(player,@"currentTime");
+    double seconds=UT8Number(CLDSafeKV(model,@"video"),@"duration")/1000.;
+    if(!(duration>1))duration=UT8Number(player,@"duration");
+    if(seconds>1 && (duration<=1 || duration>seconds*100))duration=seconds;
+    if(duration>1 && now>duration*10 && now<=duration*1000+500)now/=1000.;
+    if(!(duration>1 && now>0 && now<=duration+.5)){
+        if(self.lastValid>0 && CACurrentMediaTime()-self.lastValid<1)return;
+        if(!(seconds>1))return;
+        duration=seconds;
+        now=fmod(CACurrentMediaTime()-self.started,seconds);
+    }else self.lastValid=CACurrentMediaTime();
+    double left=duration-now;
+    if(!self.requested && left<9 && now>duration*.36){
+        self.requested=YES;
+        Class cls=NSClassFromString(@"AWEUserPostsDataManager");
+        if(self.uid.length && [cls instancesRespondToSelector:@selector(initWithUserID:)] && [cls instancesRespondToSelector:@selector(refreshWithCompletion:)]){
+            @try{
+                UT8Posts *posts=[(UT8Posts *)[cls alloc] initWithUserID:self.uid];
+                self.posts=posts;
+                [posts refreshWithCompletion:^{}];
+            }@catch(__unused NSException *exception){self.posts=nil;}
+        }
+    }
+    if(left>MIN(7.,duration*.45)){self.button.hidden=YES;return;}
+    if(!self.button){
+        UIButtonConfiguration *style=[UIButtonConfiguration filledButtonConfiguration];
+        style.cornerStyle=UIButtonConfigurationCornerStyleCapsule;
+        style.baseBackgroundColor=CLDTheme.shared.accentPillBg;
+        style.baseForegroundColor=CLDTheme.shared.accentPillFg;
+        style.title=[NSString stringWithFormat:@"Следующая часть · %ld",(long)self.number+1];
+        style.image=[UIImage systemImageNamed:@"forward.end.fill"];style.imagePadding=8;
+        self.button=[UIButton buttonWithConfiguration:style primaryAction:nil];
+        self.button.translatesAutoresizingMaskIntoConstraints=NO;
+        [self.button addTarget:self action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
+        [vc.view addSubview:self.button];
+        [NSLayoutConstraint activateConstraints:@[
+            [self.button.centerXAnchor constraintEqualToAnchor:vc.view.centerXAnchor],
+            [self.button.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:66],
+            [self.button.widthAnchor constraintLessThanOrEqualToAnchor:vc.view.widthAnchor constant:-30]]];
+    }
+    if(self.button.hidden || vc.view.subviews.lastObject!=self.button)[vc.view bringSubviewToFront:self.button];
+    self.button.hidden=NO;
+}
+@end
+
+// A transient copy of the visible author's avatar travels with the navigation transition.
+static __weak UIWindow *utSourceWindow;
+static UIView *utPortrait;
+static CFTimeInterval utCaptured;
+static void UT8CaptureAvatar(UIViewController *feed) {
+    utPortrait=nil;
+    if(UIAccessibilityIsReduceMotionEnabled() || feed.presentedViewController)return;
+    UIView *source=UT8Find(feed.viewIfLoaded,@[@"AWEPlayInteractionUserAvatarView"],22);
+    UIView *avatar=CLDSafeKV(source,@"userAvatarView");
+    if(![avatar isKindOfClass:UIView.class])avatar=source;
+    if(!avatar.window || avatar.bounds.size.width<20 || avatar.bounds.size.width>108)return;
+    utPortrait=[avatar snapshotViewAfterScreenUpdates:NO];
+    utSourceWindow=avatar.window;
+    utCaptured=CACurrentMediaTime();
+    utPortrait.frame=[avatar convertRect:avatar.bounds toView:avatar.window];
+    utPortrait.userInteractionEnabled=NO;
+    __weak UIView *copy=utPortrait;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,1100*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if(utPortrait==copy)utPortrait=nil;
+    });
+}
+static char utAvatarShown;
+static void UT8Fly(UIViewController *profile){
+    if(objc_getAssociatedObject(profile,&utAvatarShown))return;
+    if(UIAccessibilityIsReduceMotionEnabled())return;
+    UIWindow *w=profile.viewIfLoaded.window;
+    if(!w)return;
+    UIView *target=CLDSafeKV(profile,@"transitionAvatarView");
+    if(![target isKindOfClass:UIView.class] || target.window!=w || target.bounds.size.width<36 || target.bounds.size.width>180)
+        target=UT8Find(profile.view,@[@"TTKProfileAvatarContainerView",@"TTKAvatarView",@"TTKProfileAvatarSectionView",@"AWEAvatarView"],26);
+    if(!target || target.bounds.size.width<36 || target.bounds.size.width>180)return;
+    CGRect dest=[target convertRect:target.bounds toView:w];
+    if(!CGRectIntersectsRect(dest,w.bounds) || CGRectIsEmpty(dest))return;
+    objc_setAssociatedObject(profile,&utAvatarShown,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    BOOL fromFeed=utPortrait && w==utSourceWindow && CACurrentMediaTime()-utCaptured<1.1;
+    CAKeyframeAnimation *bloom=[CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
+    bloom.values=@[fromFeed?@.68:@.48,@1.065,@1.0];
+    bloom.keyTimes=@[@0,@.72,@1];
+    bloom.duration=.34;
+    bloom.calculationMode=kCAAnimationCubic;
+    bloom.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+    [target.layer addAnimation:bloom forKey:@"ut.avatar.reveal"];
+    if(!fromFeed)return;
+    UIView *copy=utPortrait;utPortrait=nil;
+    copy.clipsToBounds=YES;copy.layer.cornerRadius=copy.bounds.size.width/2;
+    [w addSubview:copy];
+    [UIView animateKeyframesWithDuration:.31 delay:0 options:UIViewKeyframeAnimationOptionAllowUserInteraction|UIViewKeyframeAnimationOptionCalculationModeCubic animations:^{
+        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:.72 animations:^{
+            copy.frame=CGRectInset(dest,-dest.size.width*.035,-dest.size.height*.035);
+            copy.layer.cornerRadius=MIN(dest.size.width,dest.size.height)*.535;
+        }];
+        [UIView addKeyframeWithRelativeStartTime:.72 relativeDuration:.28 animations:^{
+            copy.frame=dest;copy.layer.cornerRadius=MIN(dest.size.width,dest.size.height)*.5;
+            copy.alpha=0;
+        }];
+    } completion:^(BOOL done){[copy removeFromSuperview];}];
+}
+%hook AWENewFeedTableViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    utFeedHost=(UIViewController *)self;
+    UT8Series *state=objc_getAssociatedObject(self,&utSeriesKey);
+    if(!state){
+        state=[UT8Series new];state.host=(UIViewController *)self;
+        objc_setAssociatedObject(self,&utSeriesKey,state,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [state.timer invalidate];
+    __weak UT8Series *weak=state;
+    state.timer=[NSTimer timerWithTimeInterval:.35 repeats:YES block:^(NSTimer *timer){
+        UT8Series *live=weak;
+        if(!live){[timer invalidate];return;}
+        @try {UTProgress(live.host);[live tick];} @catch(__unused NSException *e){[live clear];}
+    }];
+    state.timer.tolerance=.06;
+    [NSRunLoop.mainRunLoop addTimer:state.timer forMode:NSRunLoopCommonModes];
+}
+- (void)viewWillDisappear:(BOOL)animated {
+    UT8Series *state=objc_getAssociatedObject(self,&utSeriesKey);
+    if(utFeedHost==(UIViewController *)self)utFeedHost=nil;
+    [state.timer invalidate];[state clear];
+    UTSimple(nil);
+    UT8CaptureAvatar((UIViewController *)self);
+    %orig;
+}
+%end
+%hook TTKProfileOtherViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    UIViewController *vc=(UIViewController *)self;
+    objc_setAssociatedObject(vc,&utAvatarShown,nil,OBJC_ASSOCIATION_ASSIGN);
+    __weak UIViewController *weak=vc;
+    for(NSNumber *delay in @[@0,@65,@160,@340,@650]){
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,delay.integerValue*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            UIViewController *profile=weak;
+            if(profile.viewIfLoaded.window && !profile.presentedViewController)UT8Fly(profile);
+        });
+    }
+}
+%end
+%ctor {
+    if(CLDModDisabled())return;
+    %init;
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){
+        UTIntro();dispatch_after(dispatch_time(DISPATCH_TIME_NOW,6*NSEC_PER_SEC),dispatch_get_main_queue(),^{UTUpdates();});
+    }];
+}

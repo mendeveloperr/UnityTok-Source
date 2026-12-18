@@ -1,0 +1,45 @@
+name: Build UnityTok module
+on:
+  push:
+    branches: [main]
+    paths: ['src/**','tools/**','build/**','.github/workflows/module.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - name: Set build paths
+        run: |
+          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
+          echo "UNITYTOK_SIGN_KEY=$RUNNER_TEMP/unitytok-signing.pem" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libtinfo5 libxml2 libz3-dev fakeroot rsync xxd
+          curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 -o "$RUNNER_TEMP/ldid"
+          chmod +x "$RUNNER_TEMP/ldid"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          git -C "$RUNNER_TEMP/sdks" sparse-checkout set iPhoneOS16.5.sdk
+          mkdir -p "$THEOS/sdks" "$THEOS/toolchain"
+          curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJ -C "$THEOS/toolchain"
+          ln -s "$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/iPhoneOS16.5.sdk"
+      - name: Build tweak
+        run: |
+          openssl ecparam -name prime256v1 -genkey -noout -out "$UNITYTOK_SIGN_KEY"
+          bash build/build.sh ADDITIONAL_CFLAGS="-Wno-unknown-warning-option -Wno-error"
+          mkdir product
+          cp src/.theos/obj/arm64/UnityTok.dylib product/
+          cp build/info-additions.plist product/
+          file product/UnityTok.dylib
+          shasum -a 256 product/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UnityTok-module
+          path: product/
+          retention-days: 1
+          if-no-files-found: error
