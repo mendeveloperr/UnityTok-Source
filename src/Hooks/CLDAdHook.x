@@ -21,7 +21,7 @@
 //
 // VERIFY ON DEVICE: that the For-You feed goes through one of these models, and that a
 // nil model is skipped (not an empty page) by the Following feed's parser.
-#import "Claudetok.h"
+#import "UnityTokInterfaces.h"
 #import "CLDSettings.h"
 #import "CLDLogger.h"
 #import <objc/runtime.h>

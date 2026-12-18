@@ -2,7 +2,7 @@
 // CLDAuthFix — repairs the app-group storage that re-signing breaks.
 //
 // WHY: the original app keeps shared state in the app group group.com.zhiliaoapp.shared.
-// Installed as com.claudetok.ios and re-signed with the user's own certificate, the
+// Installed as com.unitytok.ios and re-signed with the user's own certificate, the
 // app is not in that group, so containerURLForSecurityApplicationGroupIdentifier:
 // returns nil and callers that assume a real directory crash or lose state. This
 // routes that one lookup to a real fallback directory in the app's own container.

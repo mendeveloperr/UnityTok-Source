@@ -10,7 +10,7 @@
 // VERIFY ON DEVICE: that the Download tile routes through -shareWithCompletion:
 // (and not only -startDownloadingWithCompletion:), and that context.target is the
 // AWEAwemeModel for feed / profile videos.
-#import "Claudetok.h"
+#import "UnityTokInterfaces.h"
 #import "CLDLoc.h"
 #import "CLDLogger.h"
 #import "CLDSettings.h"

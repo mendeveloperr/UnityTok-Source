@@ -13,7 +13,7 @@
 #import <objc/runtime.h>
 #import "CLDLoc.h"
 #import "CLDVersion.h"
-#import "Claudetok.h"
+#import "UnityTokInterfaces.h"
 #import "CLDSettings.h"
 #import "CLDLogger.h"
 #import "CLDBurnInGuard.h"

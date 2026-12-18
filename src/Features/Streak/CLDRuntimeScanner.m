@@ -150,7 +150,7 @@ static NSURL *CLDScanReport(void) {
     uint32_t imgCount = _dyld_image_count();
     for (uint32_t i = 0; i < imgCount; i++) {
         const char *img = _dyld_get_image_name(i);
-        if (!img || !strstr(img, app.UTF8String) || strstr(img, "Claudetok.dylib") || strstr(img, "UnityTok.dylib")) continue;
+        if (!img || !strstr(img, app.UTF8String) || strstr(img, "UnityTok.dylib")) continue;
         unsigned cnt = 0;
         const char **names = objc_copyClassNamesForImage(img, &cnt);
         if (!names) continue;

@@ -2,7 +2,7 @@
 #import "CLDDownloader.h"
 #import <AVFoundation/AVFoundation.h>
 #import "CLDLoc.h"
-#import "Claudetok.h"
+#import "UnityTokInterfaces.h"
 #import "CLDLogger.h"
 #import "CLDSettings.h"
 #import "CLDDownloadHUD.h"

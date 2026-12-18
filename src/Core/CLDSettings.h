@@ -1,5 +1,5 @@
 // UnityTok — modified version. Original code © 2025-2026 its original authors.
-// CLDSettings — central, persisted settings for every Claudetok feature.
+// CLDSettings — central, persisted settings for every UnityTok feature.
 // Backed by an NSUserDefaults suite so all modules read/write one place.
 // (App-group migration handled later; a private suite works under sideload.)
 #import <Foundation/Foundation.h>

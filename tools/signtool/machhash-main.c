@@ -2,7 +2,7 @@
 // Build-time host tool: prints the __TEXT SHA-256 of a thin arm64 Mach-O dylib as hex.
 // Uses the SAME hasher the mod runs at launch, so the digest matches on device.
 //   cc -O2 -o cld-machhash tools/signtool/machhash-main.c src/Features/Guard/CLDMachHash.c
-//   ./cld-machhash src/.theos/obj/arm64/Claudetok.dylib    ->  <64 hex chars>
+//   ./cld-machhash src/.theos/obj/arm64/UnityTok.dylib    ->  <64 hex chars>
 #include <stdio.h>
 #include <stdlib.h>
 #include "../../src/Features/Guard/CLDMachHash.h"
