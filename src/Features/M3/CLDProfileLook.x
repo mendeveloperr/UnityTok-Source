@@ -494,42 +494,192 @@ static void CLDGridGuardSoon(UIViewController *vc) {
 }
 
 static char UTGradientKey;
-static void UTProfileTint(UIViewController *vc,BOOL own){
-    CLDSettings *prefs=CLDSettings.shared;
-    UIView *view=vc.view;
-    CAGradientLayer *layer=objc_getAssociatedObject(view,&UTGradientKey);
-    if(![prefs boolForKey:@"profile.gradient"] || (!own && ![prefs boolForKey:@"profile.gradientOthers"])){
-        [layer removeFromSuperlayer];return;
+static NSHashTable<UILabel *> *UTNames;
+static NSArray *UTNamePalette(void){
+    CLDSettings *s=CLDSettings.shared;
+    static const unsigned palettes[][3]={
+        {0,0,0},{0x9966FF,0xF5B7FF,0x757FFF},{0x367BFF,0x65FFFF,0x0981F5},
+        {0x13BD89,0xAEFFBF,0x21C9CE},{0xFF438B,0xFFADCD,0xFF6060},{0xFD782D,0xFFE783,0xFF9B1C},
+        {0xFF5151,0xFFBC54,0xFF45B1},{0x23DFC8,0x9575FF,0xFF62D8},{0x75859C,0xF4FCFF,0x96AECA},
+        {0xAB44FF,0xFF246E,0xFFB36B},{0x277DFD,0x83FB96,0xEBFF74},{0xAD6C46,0xFFD8B2,0xCA9351},
+        {0xFF478B,0x945DFF,0x32DDEB}
+    };
+    NSUInteger i=[s integerForKey:@"profile.gradientTone"];
+    if(i>=sizeof(palettes)/sizeof(palettes[0]))i=0;
+    NSMutableArray *out=[NSMutableArray array];
+    for(int k=0;k<3;k++){
+        unsigned rgb=palettes[i][k];
+        if(i==12){
+            id str=[s objectForKey:[NSString stringWithFormat:@"profile.stop%d",k]];
+            if([str isKindOfClass:NSString.class] && [str length]==6)[[NSScanner scannerWithString:str] scanHexInt:&rgb];
+        }
+        UIColor *color=[CLDTheme colorFromHex:rgb];
+        if(i==0){
+            UIColor *accent=CLDTheme.shared.accentBright;
+            CGFloat h=0,sat=0,b=0,a=1;
+            [accent getHue:&h saturation:&sat brightness:&b alpha:&a];
+            color=k==0?accent:[UIColor colorWithHue:fmod(h+(k==1?.04:.92),1) saturation:sat*(k==1?.38:1) brightness:k==1?1:MAX(.45,b*.78) alpha:1];
+        }
+        [out addObject:(id)color.CGColor];
     }
-    if(!layer){
-        layer=[CAGradientLayer layer];layer.name=@"cld.profileGradient";
-        objc_setAssociatedObject(view,&UTGradientKey,layer,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return out;
+}
+@interface UTNameInk : UIView
+@property(nonatomic,strong) UILabel *stencil;
+@property(nonatomic,copy) NSArray *signature;
+@end
+@implementation UTNameInk
++ (Class)layerClass{return CAGradientLayer.class;}
+- (instancetype)initWithFrame:(CGRect)frame{
+    if((self=[super initWithFrame:frame])){
+        self.userInteractionEnabled=NO;self.accessibilityElementsHidden=YES;
+        _stencil=[UILabel new];self.maskView=_stencil;
+        self.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;
     }
-    NSArray *tones=@[CLDTheme.shared.accentBright,UIColor.systemPurpleColor,UIColor.systemBlueColor,UIColor.systemMintColor,UIColor.systemPinkColor,UIColor.systemOrangeColor];
-    NSUInteger index=[prefs integerForKey:@"profile.gradientTone"];
-    UIColor *tone=tones[index<tones.count?index:0];
-    [CATransaction begin];[CATransaction setDisableActions:YES];
-    layer.frame=view.bounds;layer.startPoint=CGPointMake(.2,0);layer.endPoint=CGPointMake(.8,1);
-    layer.colors=@[(id)[tone colorWithAlphaComponent:.24].CGColor,(id)[tone colorWithAlphaComponent:.035].CGColor,(id)[tone colorWithAlphaComponent:.12].CGColor];
-    if(layer.superlayer!=view.layer)[view.layer addSublayer:layer];
-    [CATransaction commit];
+    return self;
+}
+- (void)layoutSubviews{[super layoutSubviews];self.stencil.frame=self.bounds;}
+@end
+
+static void UTStyleLabel(UILabel *label,BOOL own){
+    CLDSettings *s=CLDSettings.shared;
+    UTNameInk *ink=objc_getAssociatedObject(label,&UTGradientKey);
+    if(![s boolForKey:@"profile.gradient"] || (!own && ![s boolForKey:@"profile.gradientOthers"]) ||
+       !label.text.length){
+        [ink removeFromSuperview];objc_setAssociatedObject(label,&UTGradientKey,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);return;
+    }
+    if(!ink){
+        ink=[[UTNameInk alloc]initWithFrame:label.bounds];
+        objc_setAssociatedObject(label,&UTGradientKey,ink,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [label addSubview:ink];
+    }
+    ink.frame=label.bounds;
+    UILabel *mask=ink.stencil;
+    mask.font=label.font;mask.textAlignment=label.textAlignment;mask.numberOfLines=label.numberOfLines;
+    mask.lineBreakMode=label.lineBreakMode;mask.adjustsFontSizeToFitWidth=label.adjustsFontSizeToFitWidth;
+    mask.minimumScaleFactor=label.minimumScaleFactor;mask.baselineAdjustment=label.baselineAdjustment;
+    if(label.attributedText.length)mask.attributedText=label.attributedText;else mask.text=label.text;
+    NSArray *colors=UTNamePalette();
+    NSInteger direction=[s integerForKey:@"profile.flowDirection"];
+    NSInteger speed=[s integerForKey:@"profile.flowSpeed"];
+    BOOL still=UIAccessibilityIsReduceMotionEnabled() || [s boolForKey:@"profile.flowStatic"];
+    NSArray *signature=@[colors,@(direction),@(speed),@(still)];
+    if([ink.signature isEqual:signature])return;
+    ink.signature=signature;
+    CAGradientLayer *layer=(CAGradientLayer *)ink.layer;
+    [layer removeAnimationForKey:@"ut.flow"];
+    layer.startPoint=direction==1?CGPointMake(1,.5):direction==2?CGPointZero:direction==3?CGPointMake(.5,0):CGPointMake(0,.5);
+    layer.endPoint=CGPointMake(1-layer.startPoint.x,1-layer.startPoint.y);
+    layer.colors=colors;
+    if(still)return;
+    CAKeyframeAnimation *flow=[CAKeyframeAnimation animationWithKeyPath:@"colors"];
+    flow.values=@[colors,@[colors[2],colors[0],colors[1]],@[colors[1],colors[2],colors[0]],colors];
+    flow.duration=speed==1?9:speed==2?3:5.5;
+    flow.repeatCount=HUGE_VALF;
+    [layer addAnimation:flow forKey:@"ut.flow"];
+}
+static UIViewController *UTNameOwner(UIView *view){
+    for(UIResponder *r=view;r;r=r.nextResponder){
+        if([r isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")] ||
+           [r isKindOfClass:NSClassFromString(@"TTKProfileOtherViewController")])return (UIViewController *)r;
+    }
+    return nil;
+}
+static void UTMarkName(UILabel *label){
+    if(![label isKindOfClass:UILabel.class] || !label.text.length)return;
+    if(!UTNames)UTNames=[NSHashTable weakObjectsHashTable];
+    [UTNames addObject:label];
+    UIViewController *owner=UTNameOwner(label);
+    if(owner)UTStyleLabel(label,[owner isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")]);
+}
+static void UTMatchName(UIView *view,NSString *name,int depth){
+    if(!view || depth>12 || [view isKindOfClass:UTNameInk.class] || [view isKindOfClass:UICollectionView.class] || [view isKindOfClass:UITableView.class])return;
+    if([view isKindOfClass:UILabel.class]){
+        UILabel *label=(UILabel *)view;
+        if([label.text isEqualToString:name])UTMarkName(label);
+        return;
+    }
+    for(UIView *child in view.subviews)UTMatchName(child,name,depth+1);
+}
+static void UTUpdateName(id component,BOOL handle){
+    __weak id weak=component;
+    dispatch_async(dispatch_get_main_queue(),^{
+        id c=weak;if(!c)return;
+        id label=CLDSafeKV(c,handle?@"userNameLabel":@"otherPageNameLabel");
+        if([label isKindOfClass:UILabel.class])UTMarkName(label);
+        if(handle)return;
+        id name=CLDSafeKV(c,@"p_getNickname");
+        if(![name isKindOfClass:NSString.class] || ![name length])return;
+        id root=CLDSafeKV(c,@"customView");
+        if([root isKindOfClass:UIView.class])UTMatchName(root,name,0);
+        id common=CLDSafeKV(c,@"common");
+        id owner=CLDSafeKV(common,@"viewController");
+        if([owner isKindOfClass:UIViewController.class]){
+            UTMatchName([owner viewIfLoaded],name,0);
+            UTMatchName([owner navigationItem].titleView,name,0);
+        }
+    });
+}
+%group UTNameDisplay
+%hook TTKProfileExternalInfoAccountNickNameComponent
+- (void)updateUI { %orig; UTUpdateName(self,NO); }
+%end
+%end
+%group UTNameUser
+%hook TTKProfileExternalInfoUserNameComponent
+- (void)updateUI { %orig; UTUpdateName(self,YES); }
+%end
+%end
+%group UTNameNavigation
+%hook TTKProfileNickNameComponent
+- (void)updateUI { %orig; UTUpdateName(self,NO); }
+- (void)updateUIAfterNavbarLayout { %orig; UTUpdateName(self,NO); }
+%end
+%end
+static void UTFindOwnLabels(UIView *view,NSString *name,NSString *handle,int depth){
+    if(depth>10 || [view isKindOfClass:UTNameInk.class] || [view isKindOfClass:UICollectionView.class] || [view isKindOfClass:UITableView.class])return;
+    if([view isKindOfClass:UILabel.class]){
+        UILabel *label=(UILabel *)view;
+        if(![UTNames containsObject:label] && ([label.text isEqualToString:name] || [label.text isEqualToString:handle]))UTMarkName(label);
+        return;
+    }
+    for(UIView *child in view.subviews)UTFindOwnLabels(child,name,handle,depth+1);
+}
+static void UTRefreshNames(UIViewController *owner){
+    if(owner && [CLDSettings.shared boolForKey:@"profile.gradient"] && [owner isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")]){
+        id user=CLDSafeKV(owner,@"user");
+        NSString *name=CLDSafeKV(user,@"nickname"),*uid=CLDSafeKV(user,@"uniqueID");
+        if([name isKindOfClass:NSString.class] && name.length){
+            NSString *handle=[uid isKindOfClass:NSString.class] && uid.length?[@"@" stringByAppendingString:uid]:nil;
+            UTFindOwnLabels(owner.view,name,handle,0);
+        }
+    }
+    for(UILabel *label in UTNames.allObjects){
+        UIViewController *vc=UTNameOwner(label);
+        if(vc && (!owner || owner==vc))UTStyleLabel(label,[vc isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")]);
+    }
 }
 %group Grid
 %hook TTKProfileHomeViewController
-- (void)viewDidLayoutSubviews { %orig; UTProfileTint((UIViewController *)self,YES); CLDGridGuardSoon((UIViewController *)self); }
+- (void)viewDidLayoutSubviews { %orig; UTRefreshNames((UIViewController *)self); CLDGridGuardSoon((UIViewController *)self); }
 %end
 %hook TTKProfileOtherViewController
-- (void)viewDidLayoutSubviews { %orig; UTProfileTint((UIViewController *)self,NO); CLDGridGuardSoon((UIViewController *)self); }
+- (void)viewDidLayoutSubviews { %orig; UTRefreshNames((UIViewController *)self); CLDGridGuardSoon((UIViewController *)self); }
 %end
 %end
 
 %ctor {
     if (CLDModDisabled()) return;
+    if(class_getInstanceMethod(NSClassFromString(@"TTKProfileExternalInfoAccountNickNameComponent"),@selector(updateUI))){ %init(UTNameDisplay); }
+    if(class_getInstanceMethod(NSClassFromString(@"TTKProfileExternalInfoUserNameComponent"),@selector(updateUI))){ %init(UTNameUser); }
+    if(class_getInstanceMethod(NSClassFromString(@"TTKProfileNickNameComponent"),NSSelectorFromString(@"updateUIAfterNavbarLayout"))){ %init(UTNameNavigation); }
+    [NSNotificationCenter.defaultCenter addObserverForName:UIAccessibilityReduceMotionStatusDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){UTRefreshNames(nil);}];
     if (class_getInstanceMethod(NSClassFromString(@"TTKProfileHeaderViewComponent"), @selector(updateUI))) { %init(Look); }
     if (NSClassFromString(@"TTKProfileHeaderTopContainerView")) { %init(UTPosition); }
     if (NSClassFromString(@"TTKProfileHeaderView")) { %init(UTHeader); }
     if (class_getInstanceMethod(NSClassFromString(@"TTKProfileCTAComponent"), NSSelectorFromString(@"p_relayoutItems"))) { %init(UTButtons); }
     [NSNotificationCenter.defaultCenter addObserverForName:CLDSettingsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note) {
+        UTRefreshNames(nil);
         for (UIView *header in utHeaders.allObjects) [header setNeedsLayout];
     }];
     if (NSClassFromString(@"TTKProfileHomeViewController") && NSClassFromString(@"TTKProfileOtherViewController")) %init(Grid);

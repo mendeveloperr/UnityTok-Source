@@ -787,6 +787,7 @@ static NSString *CLDHexOfColor(UIColor *c) {
         CLDThemeSetLiveAccent(nil);
     }
     [CLDSettings.shared setObject:hex forKey:key];
+    if([key hasPrefix:@"profile.stop"])[CLDSettings.shared setInteger:12 forKey:@"profile.gradientTone"];
     if ([key isEqualToString:@"accent.custom"]) CLDSettings.shared.accent = CLDAccentCustom;
     [CLDSettings.shared flush];
     CLDLog(@"colour %@ = %@", key, hex);
@@ -1388,6 +1389,7 @@ static AVAudioPlayer *gMeow;
         @"feature.videoMeta": CLDL(@"Рядом с ником автора на любом видео — сколько ему и флаг страны, откуда оно выложено. На видео из профиля заменяет надпись TikTok «· N назад»."),
         @"feature.roundCovers": CLDL(@"Обложки видео в профилях, поиске и других списках — со скруглёнными углами. Степень скругления — строкой ниже."),
         @"feature.readAll": CLDL(@"Зажми вкладку «Входящие» — мод предложит прочитать все уведомления и чаты на сервере, чтобы счётчик не висел. Работает и с режимом призрака: на время чтения он отступает."),
+        @"profile.gradient": @"Окрашивает имя и @username только на этом устройстве. Выбор любого из трёх цветов включает свою палитру. Можно менять скорость и направление или оставить цвета неподвижными.",
         @"video.backdrop": CLDL(@"Выбери цветное свечение Ambient или размытую копию кадра на полях видео."),
         @"feed.smartPause": CLDL(@"Когда проводные или Bluetooth-наушники отключаются, текущий ролик в ленте ставится на паузу. При подключении он не запустится сам. Снятие одного наушника без отключения звука зависит от датчиков гарнитуры."),
         @"settings.screenshotMark": CLDL(@"В портретном режиме UnityTok помещает логотип в область камеры на iPhone с Dynamic Island. Цвет и стиль зависят от темы. Если iOS перекрыла знак, выбери готовый снимок ниже и сохрани копию через «Поделиться». Оригинал останется без изменений."),
@@ -2865,8 +2867,14 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     [self addSection:CLDL(@"Профиль") rows:@[
         [self groupRow:CLDL(@"Вид профиля")],
         // 2.1.10 (owner, photo 2): plates under the counters and the bio, capsule buttons, the avatar's side.
-        [self fn:[self toggleRow:@"paintpalette" title:@"Градиент профиля" subtitle:@"цветной фон на всей странице" key:@"profile.gradient"] key:@"profile.gradient" options:@[
-            [self choiceRow:@"eyedropper" title:@"Цвет" key:@"profile.gradientTone" labels:@[@"Акцент темы",@"Лаванда",@"Океан",@"Мята",@"Роза",@"Янтарь"]],
+        [self fn:[self toggleRow:@"paintpalette" title:@"Градиент ника" subtitle:@"перелив имени и @username" key:@"profile.gradient"] key:@"profile.gradient" options:@[
+            [self choiceRow:@"eyedropper" title:@"Палитра" key:@"profile.gradientTone" labels:@[@"Акцент темы",@"Лаванда",@"Океан",@"Мята",@"Роза",@"Янтарь",@"Закат",@"Аврора",@"Серебро",@"Неон",@"Лайм",@"Бронза",@"Своя"]],
+            [self choiceRow:@"speedometer" title:@"Скорость" key:@"profile.flowSpeed" labels:@[@"Обычная",@"Медленная",@"Быстрая"]],
+            [self choiceRow:@"arrow.left.arrow.right" title:@"Направление" key:@"profile.flowDirection" labels:@[@"Вправо",@"Влево",@"По диагонали",@"Вниз"]],
+            [self toggleRow:@"pause.circle" title:@"Без движения" subtitle:@"оставить статичный градиент" key:@"profile.flowStatic"],
+            [self valueRow:@"circle.fill" title:@"Цвет 1" value:[@"#" stringByAppendingString:([CLDSettings.shared objectForKey:@"profile.stop0"] ?: @"FF478B")] tap:^{ [ws pickColorForKey:@"profile.stop0" title:@"Цвет 1"]; }],
+            [self valueRow:@"circle.fill" title:@"Цвет 2" value:[@"#" stringByAppendingString:([CLDSettings.shared objectForKey:@"profile.stop1"] ?: @"945DFF")] tap:^{ [ws pickColorForKey:@"profile.stop1" title:@"Цвет 2"]; }],
+            [self valueRow:@"circle.fill" title:@"Цвет 3" value:[@"#" stringByAppendingString:([CLDSettings.shared objectForKey:@"profile.stop2"] ?: @"32DDEB")] tap:^{ [ws pickColorForKey:@"profile.stop2" title:@"Цвет 3"]; }],
             [self toggleRow:@"person.2" title:@"Также в чужих профилях" subtitle:@"по умолчанию только в своём" key:@"profile.gradientOthers"]
         ]],
         [self fn:[self toggleRow:@"person.crop.rectangle" title:CLDL(@"Новый вид профиля")
