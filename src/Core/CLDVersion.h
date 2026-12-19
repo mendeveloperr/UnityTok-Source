@@ -1,12 +1,12 @@
 // UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Display version for the menu and log. The package uses a hyphen before beta.
-#define CLD_VERSION @"1.1.8 beta 2"
-#define CLD_BUILD 202
+#define CLD_VERSION @"1.1.8 beta 3"
+#define CLD_BUILD 203
 
 // Update display name (shown in the patcher and the mod's menu footer).
 #define CLD_UPDATE_NAME @"UnityTok"
 // Base TikTok version this build is adapted to.
-#define CLD_TIKTOK_VERSION @"48.1.0"
+#define CLD_TIKTOK_VERSION @"48.2.0"
 
 // 2.1.1 (owner: «в новой версии патчера я сам перед выпуском в релиз выбираю версию и название»): the version and the
 // update's name the owner gives a release on promote are written by SkyStore into the app's Info.plist

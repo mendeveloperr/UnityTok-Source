@@ -1,3 +1,4 @@
+#import <UserNotifications/UserNotifications.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "CLDTheme.h"
@@ -40,16 +41,36 @@ static void UTIntro(void){
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC),dispatch_get_main_queue(),^{UTFinishIntro();});
 }
+static void UTRecordRelease(NSString *version){
+    NSUserDefaults *db=NSUserDefaults.standardUserDefaults;
+    NSString *key=[@"ut.release." stringByAppendingString:version];
+    if([db boolForKey:key])return;
+    NSString *message=[NSString stringWithFormat:@"Доступна UnityTok %@. Открой UnityStore, чтобы обновить приложение.",version];
+    NSMutableArray *mail=[[db arrayForKey:@"ut.mail"] mutableCopy]?:[NSMutableArray array];
+    [mail insertObject:message atIndex:0];
+    while(mail.count>60)[mail removeLastObject];
+    [db setObject:mail forKey:@"ut.mail"];[db setBool:YES forKey:@"ut.unread"];[db setBool:YES forKey:key];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"UTMailChanged" object:nil];
+    UNUserNotificationCenter *center=UNUserNotificationCenter.currentNotificationCenter;
+    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert|UNAuthorizationOptionSound completionHandler:^(BOOL granted,NSError *error){
+        if(!granted)return;
+        UNMutableNotificationContent *content=[UNMutableNotificationContent new];
+        content.title=@"Обновление UnityTok";content.body=message;
+        content.sound=UNNotificationSound.defaultSound;
+        [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:@"unitytok.update" content:content trigger:[UNTimeIntervalNotificationTrigger triggerWithTimeInterval:10 repeats:NO]] withCompletionHandler:nil];
+    }];
+}
 static void UTUpdates(void){
     static CFTimeInterval checked;
     if(checked && CACurrentMediaTime()-checked<14400)return;
     checked=CACurrentMediaTime();
     NSURL *url=[NSURL URLWithString:@"https://unitystore-118.nity-ok.workers.dev/latest"];
     [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
-        if(!data || data.length>4096)return;
+        if(error || !data || data.length>4096){dispatch_async(dispatch_get_main_queue(),^{checked=0;});return;}
         NSDictionary *j=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         if(![j isKindOfClass:NSDictionary.class] || ![j[@"build"] isKindOfClass:NSNumber.class] || [j[@"build"] integerValue]<=CLD_BUILD || ![j[@"version"] isKindOfClass:NSString.class])return;
         dispatch_async(dispatch_get_main_queue(),^{
+            UTRecordRelease(j[@"version"]);
             UIViewController *vc=UTWindow().rootViewController;
             if(!vc.viewIfLoaded.window || vc.presentedViewController){checked=0;return;}
             NSURL *store=[NSURL URLWithString:@"unitystore://update"];
@@ -364,8 +385,8 @@ static void UTProgress(UIViewController *vc){
     if(!self.button){
         UIButtonConfiguration *style=[UIButtonConfiguration filledButtonConfiguration];
         style.cornerStyle=UIButtonConfigurationCornerStyleCapsule;
-        style.baseBackgroundColor=CLDTheme.shared.accentPillBg;
-        style.baseForegroundColor=CLDTheme.shared.accentPillFg;
+        UIColor *tone=CLDTheme.shared.accentBright;style.baseBackgroundColor=tone;
+        CGFloat red=0,green=0,blue=0;[tone getRed:&red green:&green blue:&blue alpha:nil];style.baseForegroundColor=(red*.299+green*.587+blue*.114>.56)?UIColor.blackColor:UIColor.whiteColor;
         style.title=[NSString stringWithFormat:@"Следующая часть · %ld",(long)self.number+1];
         style.image=[UIImage systemImageNamed:@"forward.end.fill"];style.imagePadding=8;
         self.button=[UIButton buttonWithConfiguration:style primaryAction:nil];

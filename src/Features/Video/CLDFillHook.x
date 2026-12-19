@@ -42,8 +42,8 @@ static void CLDBandViews(id el, BOOL filling) {
 - (NSInteger)p_effectivePlayerScalingMode {
     NSInteger mode = %orig;
     BOOL fill = NO;
-    if ([CLDSettings.shared boolForKey:@"video.dynamic"] && mode == kAspectFill) mode = kAspectFit;
-    if (mode == kAspectFit && ![CLDSettings.shared boolForKey:@"video.dynamic"] && [CLDSettings.shared boolForKey:@"feature.fillVideo"]) {
+    if (([CLDSettings.shared boolForKey:@"video.backdrop"] && [CLDSettings.shared boolForKey:@"video.dynamic"]) && mode == kAspectFill) mode = kAspectFit;
+    if (mode == kAspectFit && !([CLDSettings.shared boolForKey:@"video.backdrop"] && [CLDSettings.shared boolForKey:@"video.dynamic"]) && [CLDSettings.shared boolForKey:@"feature.fillVideo"]) {
         @try {
             id v = [(id)self valueForKey:@"videoSize"];
             CGSize s = [v isKindOfClass:NSValue.class] ? [v CGSizeValue] : CGSizeZero;

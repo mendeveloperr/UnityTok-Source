@@ -256,7 +256,14 @@ static void CLDSeekWaveUpdate(UISlider *bar) {
     // Taller than the 2 pt bar so the wave has room; centred on it.
     CGRect b = bar.bounds;
     CGFloat h = MAX(13, b.size.height + 9);
-    w.frame = CGRectMake(0, (b.size.height - h) / 2.0, b.size.width, h);
+    CGRect track = b;
+    if(bar.window && b.size.width>bar.window.bounds.size.width*.75 && bar.window.bounds.size.height>bar.window.bounds.size.width){
+        CGRect full=[bar convertRect:bar.window.bounds fromView:bar.window];
+        if(fabs(CGRectGetMidX(full)-CGRectGetMidX(b))<24){
+            track.origin.x=full.origin.x;track.size.width=full.size.width;
+        }
+    }
+    w.frame = CGRectMake(track.origin.x, (b.size.height - h) / 2.0, track.size.width, h);
     w.fraction = CLDFractionOf(bar);
     CLDHideTracks(bar, YES);
     if ([bar thumbImageForState:UIControlStateNormal] != CLDClearThumb()) {

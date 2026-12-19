@@ -26,8 +26,7 @@
 #import "CLDLogger.h"
 
 static BOOL CLDAmbientOn(void) {
-    id v = [CLDSettings.shared objectForKey:@"video.ambient"];
-    return !v || [v boolValue] || [CLDSettings.shared boolForKey:@"video.dynamic"];
+    return [CLDSettings.shared boolForKey:@"video.backdrop"];
 }
 
 static NSHashTable *gEngines;                  // TTVideoEngine instances that started playing (weak)
@@ -229,7 +228,7 @@ static id CLDRestingEngine(UIView **viewOut, UIView **hostOut) {
         for (UIView *up = host.superview; up && !moving; up = up.superview) if (up.layer.animationKeys.count) moving = YES;
         NSValue *last = objc_getAssociatedObject(host, kHostRectKey);
         objc_setAssociatedObject(host, kHostRectKey, [NSValue valueWithCGRect:where], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (state != 2 && ((moving && ![CLDSettings.shared boolForKey:@"video.dynamic"]) || !last || !CGRectEqualToRect(last.CGRectValue, where))) { why = @"the video is moving"; continue; }
+        if (state != 2 && ((moving && !([CLDSettings.shared boolForKey:@"video.backdrop"] && [CLDSettings.shared boolForKey:@"video.dynamic"])) || !last || !CGRectEqualToRect(last.CGRectValue, where))) { why = @"the video is moving"; continue; }
         if (!CGRectContainsPoint(where, CGPointMake(CGRectGetMidX(pv.window.bounds),CGRectGetMidY(pv.window.bounds)))) continue;
         if (state == 2) {
             paused = e;
@@ -491,14 +490,14 @@ static void CLDAmbientTick(void) {
     CLDAmbientGlow *lastGlow = objc_getAssociatedObject(host,kGlowKey);
     if (CLDNumberFrom(e,NSSelectorFromString(@"playbackState")) == 2 && lastGlow.engine == e &&
         !CLDCommentsOpen(host.window) && CGRectEqualToRect(lastGlow.frame,host.bounds) &&
-        (lastGlow.backdrop.image != nil) == [CLDSettings.shared boolForKey:@"video.dynamic"]) return;
-    if (CLDCommentsOpen(host.window) || (![CLDSettings.shared boolForKey:@"video.dynamic"] && CLDPlayerAnimating(pv, host))) { CLDAmbientOff(host); return; }
+        (lastGlow.backdrop.image != nil) == ([CLDSettings.shared boolForKey:@"video.backdrop"] && [CLDSettings.shared boolForKey:@"video.dynamic"])) return;
+    if (CLDCommentsOpen(host.window) || (!([CLDSettings.shared boolForKey:@"video.backdrop"] && [CLDSettings.shared boolForKey:@"video.dynamic"]) && CLDPlayerAnimating(pv, host))) { CLDAmbientOff(host); return; }
     BOOL zoomed = CLDZoomed(pv, host);
     // 2.1.58 (owner: «после выхода из комментариев такой эффект», photo; «отнесись к эмбиенту серьёзно»): the glow is drawn
     // only when the player lies where it always lies — over the whole page, in place — or when the video is zoomed by hand.
     // Any other state (the player still shrunk after the comments, moved, half on screen) gets no glow at all: a guess
     // there covered the picture.
-    BOOL dynamic = [CLDSettings.shared boolForKey:@"video.dynamic"];
+    BOOL dynamic = ([CLDSettings.shared boolForKey:@"video.backdrop"] && [CLDSettings.shared boolForKey:@"video.dynamic"]);
     if (!zoomed && !dynamic) {
         CGRect pf = [pv convertRect:pv.bounds toView:host], hb0 = host.bounds;
         CGRect df = [pv convertRect:CLDDrawingRect(pv) toView:host];
@@ -530,7 +529,7 @@ static void CLDAmbientTick(void) {
         id e2 = we;
         if (!pv2 || !host2 || !e2 || !pv2.window || ![pv2 isDescendantOfView:host2]) return;
         if (!CLDAmbientOn() || CLDInMotion(host2) || CLDCommentsOpen(host2.window)
-            || dynamic != [CLDSettings.shared boolForKey:@"video.dynamic"]) return;
+            || dynamic != ([CLDSettings.shared boolForKey:@"video.backdrop"] && [CLDSettings.shared boolForKey:@"video.dynamic"])) return;
         if (!img) {
             img = CLDDrawnFrame(pv2, fit);
             if (dynamic) blur = UTBlurSample(img, level);
@@ -642,6 +641,11 @@ id UTVisibleEngine(UIWindow *window) {
 
 BOOL CLDModDisabled(void);
 %ctor {
+    CLDSettings *prefs=CLDSettings.shared;
+    if(![prefs objectForKey:@"video.backdrop"]){
+        id legacy=[prefs objectForKey:@"video.ambient"];
+        [prefs setBool:(!legacy || [legacy boolValue] || [prefs boolForKey:@"video.dynamic"]) forKey:@"video.backdrop"];
+    }
     if (CLDModDisabled()) return;
     if (!objc_getClass("TTVideoEngine")) return;
     %init;

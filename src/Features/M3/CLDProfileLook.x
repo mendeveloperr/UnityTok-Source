@@ -493,12 +493,33 @@ static void CLDGridGuardSoon(UIViewController *vc) {
     });
 }
 
+static char UTGradientKey;
+static void UTProfileTint(UIViewController *vc,BOOL own){
+    CLDSettings *prefs=CLDSettings.shared;
+    UIView *view=vc.view;
+    CAGradientLayer *layer=objc_getAssociatedObject(view,&UTGradientKey);
+    if(![prefs boolForKey:@"profile.gradient"] || (!own && ![prefs boolForKey:@"profile.gradientOthers"])){
+        [layer removeFromSuperlayer];return;
+    }
+    if(!layer){
+        layer=[CAGradientLayer layer];layer.name=@"cld.profileGradient";
+        objc_setAssociatedObject(view,&UTGradientKey,layer,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    NSArray *tones=@[CLDTheme.shared.accentBright,UIColor.systemPurpleColor,UIColor.systemBlueColor,UIColor.systemMintColor,UIColor.systemPinkColor,UIColor.systemOrangeColor];
+    NSUInteger index=[prefs integerForKey:@"profile.gradientTone"];
+    UIColor *tone=tones[index<tones.count?index:0];
+    [CATransaction begin];[CATransaction setDisableActions:YES];
+    layer.frame=view.bounds;layer.startPoint=CGPointMake(.2,0);layer.endPoint=CGPointMake(.8,1);
+    layer.colors=@[(id)[tone colorWithAlphaComponent:.24].CGColor,(id)[tone colorWithAlphaComponent:.035].CGColor,(id)[tone colorWithAlphaComponent:.12].CGColor];
+    if(layer.superlayer!=view.layer)[view.layer addSublayer:layer];
+    [CATransaction commit];
+}
 %group Grid
 %hook TTKProfileHomeViewController
-- (void)viewDidLayoutSubviews { %orig; CLDGridGuardSoon((UIViewController *)self); }
+- (void)viewDidLayoutSubviews { %orig; UTProfileTint((UIViewController *)self,YES); CLDGridGuardSoon((UIViewController *)self); }
 %end
 %hook TTKProfileOtherViewController
-- (void)viewDidLayoutSubviews { %orig; CLDGridGuardSoon((UIViewController *)self); }
+- (void)viewDidLayoutSubviews { %orig; UTProfileTint((UIViewController *)self,NO); CLDGridGuardSoon((UIViewController *)self); }
 %end
 %end
 

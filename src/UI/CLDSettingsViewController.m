@@ -434,7 +434,7 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
     BOOL _pickingSettings;      // the open document picker is for «Импорт настроек», not a font
     BOOL _pickingEmoji;         // … or for «Шрифт эмодзи» → «Свой файл»
     CLDTileGrid *_grid;         // 0.70: the section tiles (drag to reorder, resize)
-    UIButton *_utBell;
+    UISegmentedControl *_utBell;
     UIButton *_utDone;
     UILabel *_utHomeTitle;
     BOOL _menuPressAdded;
@@ -505,8 +505,9 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
         _utDone=[UIButton buttonWithType:UIButtonTypeSystem];_utDone.hidden=YES;
         [_utDone setTitle:CLDL(@"Готово") forState:UIControlStateNormal];
         [_utDone addTarget:self action:@selector(endGridEditing) forControlEvents:UIControlEventTouchUpInside];
-        _utBell=[UIButton buttonWithType:UIButtonTypeSystem];
-        [_utBell addTarget:self action:@selector(utInbox) forControlEvents:UIControlEventTouchUpInside];
+        _utBell=[[UISegmentedControl alloc] initWithItems:@[[UIImage systemImageNamed:@"bell.fill"]]];_utBell.momentary=YES;
+        [_utBell addTarget:self action:@selector(utInbox) forControlEvents:UIControlEventValueChanged];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(utMailChanged:) name:@"UTMailChanged" object:nil];
         _utBell.accessibilityLabel=@"Уведомления";
         for(UIView *v in @[close,_utHomeTitle,picker,_utDone,_utBell]){
             v.translatesAutoresizingMaskIntoConstraints=NO;[header addSubview:v];
@@ -1387,7 +1388,7 @@ static AVAudioPlayer *gMeow;
         @"feature.videoMeta": CLDL(@"Рядом с ником автора на любом видео — сколько ему и флаг страны, откуда оно выложено. На видео из профиля заменяет надпись TikTok «· N назад»."),
         @"feature.roundCovers": CLDL(@"Обложки видео в профилях, поиске и других списках — со скруглёнными углами. Степень скругления — строкой ниже."),
         @"feature.readAll": CLDL(@"Зажми вкладку «Входящие» — мод предложит прочитать все уведомления и чаты на сервере, чтобы счётчик не висел. Работает и с режимом призрака: на время чтения он отступает."),
-        @"video.dynamic": CLDL(@"Вместо чёрных полос над и под роликом появляется размытый кадр. Видео не обрезается. На весь экран эффект не нужен. При отключении снова действует твоя настройка Ambient."),
+        @"video.backdrop": CLDL(@"Выбери цветное свечение Ambient или размытую копию кадра на полях видео."),
         @"feed.smartPause": CLDL(@"Когда проводные или Bluetooth-наушники отключаются, текущий ролик в ленте ставится на паузу. При подключении он не запустится сам. Снятие одного наушника без отключения звука зависит от датчиков гарнитуры."),
         @"settings.screenshotMark": CLDL(@"В портретном режиме UnityTok помещает логотип в область камеры на iPhone с Dynamic Island. Цвет и стиль зависят от темы. Если iOS перекрыла знак, выбери готовый снимок ниже и сохрани копию через «Поделиться». Оригинал останется без изменений."),
         @"particles.enabled": CLDL(@"Выбери эффект, область, плотность и скорость. При отключении выбор сохранится. Новогодний снег настраивается отдельно в оформлении."),
@@ -2864,6 +2865,10 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     [self addSection:CLDL(@"Профиль") rows:@[
         [self groupRow:CLDL(@"Вид профиля")],
         // 2.1.10 (owner, photo 2): plates under the counters and the bio, capsule buttons, the avatar's side.
+        [self fn:[self toggleRow:@"paintpalette" title:@"Градиент профиля" subtitle:@"цветной фон на всей странице" key:@"profile.gradient"] key:@"profile.gradient" options:@[
+            [self choiceRow:@"eyedropper" title:@"Цвет" key:@"profile.gradientTone" labels:@[@"Акцент темы",@"Лаванда",@"Океан",@"Мята",@"Роза",@"Янтарь"]],
+            [self toggleRow:@"person.2" title:@"Также в чужих профилях" subtitle:@"по умолчанию только в своём" key:@"profile.gradientOthers"]
+        ]],
         [self fn:[self toggleRow:@"person.crop.rectangle" title:CLDL(@"Новый вид профиля")
                         subtitle:CLDL(@"плашки, кнопки-капсулы, сторона аватарки") key:@"feature.m3Profile"]
              key:@"feature.m3Profile" options:@[
@@ -2890,12 +2895,12 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
             [self choiceRow:@"speedometer" title:CLDL(@"Частота кадров") key:@"download.fps" labels:@[CLDL(@"Как в видео"), @"60", @"30"]],
             [self choiceRow:@"gauge.with.dots.needle.50percent" title:CLDL(@"Битрейт") key:@"download.bitrate" labels:@[CLDL(@"Макс."), CLDL(@"Средний"), CLDL(@"Экономный")]],
         ]],
-        [self fn:[self toggleRow:@"drop.halffull" title:CLDL(@"Динамический фон") subtitle:CLDL(@"размытые края видео вместо чёрных полос") key:@"video.dynamic"]
-             key:@"video.dynamic" options:@[
+        [self fn:[self toggleRow:@"drop.halffull" title:CLDL(@"Динамический фон") subtitle:@"Ambient или размытый кадр" key:@"video.backdrop"]
+             key:@"video.backdrop" options:@[
+            [self choiceRow:@"rays" title:@"Режим" key:@"video.dynamic" labels:@[@"Ambient",@"Размытие"]],
             [self choiceRow:@"camera.filters" title:CLDL(@"Размытие") key:@"video.blurLevel" labels:@[CLDL(@"Лёгкое"), CLDL(@"Среднее"), CLDL(@"Сильное")]],
         ]],
         [self toggleRow:@"headphones" title:CLDL(@"Умная пауза") subtitle:CLDL(@"при отключении наушников") key:@"feed.smartPause"],
-        [self toggleRow:@"rays" title:CLDL(@"Ambient-режим") subtitle:CLDL(@"чёрные поля вокруг видео светятся его цветами, как в YouTube") key:@"video.ambient"],
         // 2.1.6 (owner: «анти-HDR: HDR-видео показывается как обычное, без бешеной яркости»).
         [self toggleRow:@"sun.max.trianglebadge.exclamationmark" title:CLDL(@"Анти-HDR") subtitle:CLDL(@"HDR-видео как обычные, без слепящей яркости") key:@"video.antiHDR"],
         [self fn:[self toggleRow:@"forward.end.alt" title:CLDL(@"Пропуск спонсоров") subtitle:CLDL(@"рекламные вставки в видео пропускаются сами, по звуку") key:@"sponsor.skip"]
@@ -3850,6 +3855,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     [CATransaction commit];
 }
 
+- (void)utMailChanged:(NSNotification *)note { [self utBellRefresh]; }
 - (void)utBellRefresh {
     if(!_utBell)return;
     NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
@@ -3864,10 +3870,8 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     }
     if(history.count>60)[history removeObjectsInRange:NSMakeRange(60,history.count-60)];
     [d setObject:history forKey:@"ut.mail"];
-    [_utBell setImage:[UIImage systemImageNamed:@"bell.fill"] forState:UIControlStateNormal];
-    _utBell.layer.cornerRadius=9;_utBell.layer.cornerCurve=kCACornerCurveContinuous;
-    _utBell.backgroundColor=UIColor.tertiarySystemFillColor;
-    _utBell.tintColor=CLDTheme.shared.accentBright;
+    _utBell.selectedSegmentTintColor=CLDTheme.shared.accentPillBg;
+    _utBell.tintColor=CLDTheme.shared.accentPillFg;
     UIView *dot=[_utBell viewWithTag:881];
     if(!dot){dot=[[UIView alloc]initWithFrame:CGRectMake(25,3,9,9)];dot.tag=881;dot.layer.cornerRadius=5;dot.userInteractionEnabled=NO;[_utBell addSubview:dot];}
     dot.backgroundColor=CLDTheme.shared.accentBright;dot.hidden=![d boolForKey:@"ut.unread"];
