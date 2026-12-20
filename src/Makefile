@@ -52,7 +52,7 @@ UnityTok_FILES = Tweak.x Features/UTCompanion.x \
                   Features/Comments/CLDCommentTools.x \
                   Features/Like/CLDLikeMorph.x \
                   Features/M3/CLDM3Hook.x \
-                  Features/Loader/CLDMorphLoader.m \
+                  Core/UnityTokMotion.m Features/Loader/CLDMorphLoader.m \
                   Features/Loader/CLDLoaderHook.x \
                   Features/Brand/CLDBrandHook.x \
                   Features/Region/CLDRegionHook.x \

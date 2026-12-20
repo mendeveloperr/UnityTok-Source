@@ -66,9 +66,13 @@ static void UTUpdates(void){
     checked=CACurrentMediaTime();
     NSURL *url=[NSURL URLWithString:@"https://unitystore-118.nity-ok.workers.dev/latest"];
     [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
-        if(error || !data || data.length>4096){dispatch_async(dispatch_get_main_queue(),^{checked=0;});return;}
+        if(error || !data.length || data.length>4096 || ![r isKindOfClass:NSHTTPURLResponse.class] || [(NSHTTPURLResponse *)r statusCode]!=200){dispatch_async(dispatch_get_main_queue(),^{checked=0;});return;}
         NSDictionary *j=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if(![j isKindOfClass:NSDictionary.class] || ![j[@"build"] isKindOfClass:NSNumber.class] || [j[@"build"] integerValue]<=CLD_BUILD || ![j[@"version"] isKindOfClass:NSString.class])return;
+        if(![j isKindOfClass:NSDictionary.class] || ![j[@"build"] isKindOfClass:NSNumber.class] || ![j[@"version"] isKindOfClass:NSString.class] || ![j[@"version"] length]){
+            dispatch_async(dispatch_get_main_queue(),^{checked=0;});
+            return;
+        }
+        if([j[@"build"] integerValue]<=CLD_BUILD)return;
         dispatch_async(dispatch_get_main_queue(),^{
             UTRecordRelease(j[@"version"]);
             UIViewController *vc=UTWindow().rootViewController;

@@ -74,7 +74,7 @@ static BOOL CLDHeavyBool(NSString *k) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         keys = [NSSet setWithArray:@[@"fun.motionBlur", @"fun.motionCues", @"fun.zeroG", @"fun.lags", @"feature.konata",
-                                     @"feature.adaptiveUI", @"video.ambient"]];
+                                     @"feature.adaptiveUI", @"video.backdrop"]];
     });
     return k && [keys containsObject:k];
 }

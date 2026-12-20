@@ -1,32 +1,10 @@
 // UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import "CLDMorphLoader.h"
 
-@interface CLDMorphLoader ()
-- (void)utDrawOrbit:(CFTimeInterval)time;
-@end
+#import "UnityTokMotion.h"
 
-// One clock for visible loaders. Never retain a recycled TikTok view.
-@interface UTOrbitClock : NSObject
+@interface CLDMorphLoader () <UnityTokMotionTarget>
 @end
-static NSHashTable<CLDMorphLoader *> *utSpinners;
-static CADisplayLink *utOrbitLink;
-@implementation UTOrbitClock
-+ (void)tick:(CADisplayLink *)link {
-    if (!utSpinners.count) {
-        [link invalidate];
-        utOrbitLink=nil;
-        return;
-    }
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    for (CLDMorphLoader *loader in utSpinners) {
-        if (!loader.hidden && !loader.superview.hidden && loader.window)
-            [loader utDrawOrbit:link.timestamp];
-    }
-    [CATransaction commit];
-}
-@end
-
 @implementation CLDMorphLoader {
     NSArray<CAShapeLayer *> *_faces;
     CAShapeLayer *_orbit;
@@ -43,7 +21,8 @@ static CADisplayLink *utOrbitLink;
         _orbit.fillColor = UIColor.clearColor.CGColor;
         _orbit.lineWidth = 1.5;
         _orbit.lineCap = kCALineCapRound;
-        _orbit.strokeEnd = 0.28;
+        _orbit.strokeEnd = 0.14;
+        _orbit.name=@"cld.UnityTok.orbit";
         [self.layer addSublayer:_orbit];
         NSMutableArray *layers = [NSMutableArray arrayWithCapacity:3];
         for (NSInteger i = 0; i < 3; i++) {
@@ -52,7 +31,7 @@ static CADisplayLink *utOrbitLink;
             [layers addObject:face];
         }
         _faces = layers;
-        for (NSString *event in @[UIApplicationDidBecomeActiveNotification,UIApplicationWillResignActiveNotification,UIAccessibilityReduceMotionStatusDidChangeNotification]) {
+        for (NSString *event in @[UIApplicationDidBecomeActiveNotification,UIApplicationWillResignActiveNotification]) {
             [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(utLoaderState:) name:event object:nil];
         }
         [self refreshColor];
@@ -86,8 +65,11 @@ static CADisplayLink *utOrbitLink;
     _orbit.position = CGPointMake(CGRectGetMidX(self.bounds),CGRectGetMidY(self.bounds));
     _orbit.lineWidth = MIN(2.5,MAX(1.25,size*.065));
     CGPoint center = CGPointMake(CGRectGetMidX(_orbit.bounds), CGRectGetMidY(_orbit.bounds));
-    _orbit.path = [UIBezierPath bezierPathWithArcCenter:center radius:size * 0.44
-                                          startAngle:-M_PI_2 endAngle:M_PI * 1.5 clockwise:YES].CGPath;
+    UIBezierPath *path=[UIBezierPath bezierPath];
+    for(int i=0;i<2;i++){
+        [path addArcWithCenter:center radius:size*.44 startAngle:-M_PI_2 endAngle:M_PI*1.5 clockwise:YES];
+    }
+    _orbit.path=path.CGPath;
     [CATransaction commit];
     [self refreshColor];
 }
@@ -100,33 +82,17 @@ static CADisplayLink *utOrbitLink;
     }
 }
 
-- (void)utDrawOrbit:(CFTimeInterval)time {
-    CGFloat phase=fmod(time,1.25)*(2*M_PI/1.25);
-    _orbit.transform=CATransform3DMakeRotation(phase,0,0,1);
+- (void)unityTokFrame:(CFTimeInterval)time {
+    CGFloat phase=fmod(time,1.15)/1.15;
+    _orbit.strokeStart=phase*.5;
+    _orbit.strokeEnd=phase*.5+.15+.04*sin(phase*2*M_PI);
     for (NSUInteger i=0;i<_faces.count;i++)
-        _faces[i].opacity=0.84+0.16*cos(phase-i*2*M_PI/3);
+        _faces[i].opacity=.84+.16*cos(phase*2*M_PI-i*2*M_PI/3);
 }
-
 - (void)utLoaderState:(NSNotification *)note {
-    BOOL running=_active && self.window && !UIAccessibilityIsReduceMotionEnabled() &&
-        ![note.name isEqualToString:UIApplicationWillResignActiveNotification] &&
+    BOOL active=_active && self.window && ![note.name isEqualToString:UIApplicationWillResignActiveNotification] &&
         UIApplication.sharedApplication.applicationState!=UIApplicationStateBackground;
-    if (!running) {
-        [utSpinners removeObject:self];
-        if (!utSpinners.count) { [utOrbitLink invalidate]; utOrbitLink=nil; }
-        [CATransaction begin];[CATransaction setDisableActions:YES];
-        _orbit.transform=CATransform3DIdentity;
-        for (CALayer *face in _faces) face.opacity=1;
-        [CATransaction commit];
-        return;
-    }
-    if (!utSpinners) utSpinners=[NSHashTable weakObjectsHashTable];
-    [utSpinners addObject:self];
-    if (!utOrbitLink) {
-        utOrbitLink=[CADisplayLink displayLinkWithTarget:UTOrbitClock.class selector:@selector(tick:)];
-        utOrbitLink.preferredFramesPerSecond=60;
-        [utOrbitLink addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
-    }
+    [UnityTokMotion observe:self active:active];
 }
 - (void)didMoveToWindow {
     [super didMoveToWindow];
@@ -134,14 +100,14 @@ static CADisplayLink *utOrbitLink;
 }
 - (void)startAnimating {
     self.hidden=NO;
-    if (_active && [utSpinners containsObject:self]) return;
+    if(_active)return;
     _active=YES;
     [self utLoaderState:nil];
 }
 - (void)stopAnimating {
     self.hidden=YES;
-    if (!_active) return;
+    if(!_active)return;
     _active=NO;
-    [self utLoaderState:nil];
+    [UnityTokMotion observe:self active:NO];
 }
 @end

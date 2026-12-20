@@ -4,6 +4,7 @@
 #import "CLDFiles.h"
 #import "CLDSettingsViewController.h"
 #import "CLDColorPicker.h"
+#import "UnityTokPalette.h"
 #import "CLDLoc.h"
 #import "UTAudience.h"
 #import "CLDSettings.h"
@@ -1964,6 +1965,51 @@ static UIImage *CLDAaImage(UIFont *f) {
 }
 
 // 2.1.24: a choice made right in its row (Material 3 segmented buttons under the name).
+- (CLDRowView *)unityTokPaletteRow {
+    NSArray *names=UnityTokPaletteNames();
+    NSUInteger selected=[CLDSettings.shared integerForKey:@"profile.gradientTone"];
+    if(selected>=names.count)selected=0;
+    CLDRowView *row=[[CLDRowView alloc] initWithSymbol:@"paintpalette" title:@"Палитра" subtitle:names[selected] trailing:CLDTrailingNone];
+    UIStackView *grid=[[UIStackView alloc] initWithFrame:CGRectMake(0,0,240,144)];
+    grid.axis=UILayoutConstraintAxisVertical;
+    grid.distribution=UIStackViewDistributionFillEqually;
+    __weak typeof(self) weak=self;
+    for(NSUInteger y=0;y<3;y++){
+        UIStackView *line=[UIStackView new];
+        line.distribution=UIStackViewDistributionFillEqually;
+        [grid addArrangedSubview:line];
+        for(NSUInteger x=0;x<5;x++){
+            NSUInteger index=y*5+x;
+            if(index>=names.count){[line addArrangedSubview:[UIView new]];continue;}
+            UIButton *button=[UIButton buttonWithType:UIButtonTypeCustom];
+            button.accessibilityLabel=names[index];
+            UIView *chip=[UIView new];chip.userInteractionEnabled=NO;
+            chip.translatesAutoresizingMaskIntoConstraints=NO;
+            [button addSubview:chip];
+            [NSLayoutConstraint activateConstraints:@[
+                [chip.widthAnchor constraintEqualToConstant:34],[chip.heightAnchor constraintEqualToConstant:34],
+                [chip.centerXAnchor constraintEqualToAnchor:button.centerXAnchor],[chip.centerYAnchor constraintEqualToAnchor:button.centerYAnchor]]];
+            CAGradientLayer *fill=[CAGradientLayer layer];fill.name=@"cld.UnityTok.palette";
+            fill.frame=CGRectMake(0,0,34,34);fill.cornerRadius=17;
+            fill.startPoint=CGPointZero;fill.endPoint=CGPointMake(1,1);
+            fill.colors=UnityTokPalette(index);
+            [chip.layer addSublayer:fill];
+            if(index==selected){
+                button.accessibilityTraits|=UIAccessibilityTraitSelected;
+                UIImageView *mark=[[UIImageView alloc]initWithImage:[UIImage systemImageNamed:@"checkmark"]];
+                mark.frame=CGRectMake(7,7,20,20);mark.contentMode=UIViewContentModeScaleAspectFit;
+                mark.tintColor=UIColor.whiteColor;mark.backgroundColor=[UIColor.blackColor colorWithAlphaComponent:.62];
+                mark.layer.cornerRadius=10;mark.clipsToBounds=YES;[chip addSubview:mark];
+            }
+            [button addAction:[UIAction actionWithHandler:^(UIAction *action){
+                [CLDSettings.shared setInteger:index forKey:@"profile.gradientTone"];
+                [weak rebuild];
+            }] forControlEvents:UIControlEventTouchUpInside];
+            [line addArrangedSubview:button];
+        }
+    }
+    row.below=grid;return row;
+}
 - (CLDRowView *)choiceRow:(NSString *)symbol title:(NSString *)title key:(NSString *)key labels:(NSArray<NSString *> *)labels {
     CLDRowView *r = [[CLDRowView alloc] initWithSymbol:symbol title:title subtitle:nil trailing:CLDTrailingNone];
     NSInteger cur = MAX(0, MIN((NSInteger)labels.count - 1, [CLDSettings.shared integerForKey:key]));
@@ -2868,9 +2914,9 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self groupRow:CLDL(@"Вид профиля")],
         // 2.1.10 (owner, photo 2): plates under the counters and the bio, capsule buttons, the avatar's side.
         [self fn:[self toggleRow:@"paintpalette" title:@"Градиент ника" subtitle:@"перелив имени и @username" key:@"profile.gradient"] key:@"profile.gradient" options:@[
-            [self choiceRow:@"eyedropper" title:@"Палитра" key:@"profile.gradientTone" labels:@[@"Акцент темы",@"Лаванда",@"Океан",@"Мята",@"Роза",@"Янтарь",@"Закат",@"Аврора",@"Серебро",@"Неон",@"Лайм",@"Бронза",@"Своя"]],
+            [self unityTokPaletteRow],
             [self choiceRow:@"speedometer" title:@"Скорость" key:@"profile.flowSpeed" labels:@[@"Обычная",@"Медленная",@"Быстрая"]],
-            [self choiceRow:@"arrow.left.arrow.right" title:@"Направление" key:@"profile.flowDirection" labels:@[@"Вправо",@"Влево",@"По диагонали",@"Вниз"]],
+            [self choiceRow:@"arrow.left.arrow.right" title:@"Направление" key:@"profile.flowDirection" labels:@[@"→",@"←",@"↘",@"↓"]],
             [self toggleRow:@"pause.circle" title:@"Без движения" subtitle:@"оставить статичный градиент" key:@"profile.flowStatic"],
             [self valueRow:@"circle.fill" title:@"Цвет 1" value:[@"#" stringByAppendingString:([CLDSettings.shared objectForKey:@"profile.stop0"] ?: @"FF478B")] tap:^{ [ws pickColorForKey:@"profile.stop0" title:@"Цвет 1"]; }],
             [self valueRow:@"circle.fill" title:@"Цвет 2" value:[@"#" stringByAppendingString:([CLDSettings.shared objectForKey:@"profile.stop1"] ?: @"945DFF")] tap:^{ [ws pickColorForKey:@"profile.stop1" title:@"Цвет 2"]; }],

@@ -14,6 +14,7 @@
 #import <objc/runtime.h>
 #import "CLDSettings.h"
 #import "CLDMorphLoader.h"
+#import "CLDSafeKV.h"
 
 static const void *kLoaderKey = &kLoaderKey;
 static char kLoading;
@@ -79,7 +80,7 @@ static void CLDLoaderStop(UIView *host) {
 %hook TUXDualBallLoadingIndicator
 - (void)layoutSubviews {
     %orig;
-    @try { CLDLoaderLayout((UIView *)self, [[(id)self valueForKey:@"animating"] boolValue]); } @catch (__unused NSException *e) {}
+    @try { CLDLoaderLayout((UIView *)self, [CLDSafeKV(self,@"animating") boolValue] || [CLDSafeKV(self,@"isAnimating") boolValue]); } @catch (__unused NSException *e) {}
 }
 - (void)startLoading {
     %orig;
@@ -94,7 +95,7 @@ static void CLDLoaderStop(UIView *host) {
 %hook TUXSpinner
 - (void)layoutSubviews {
     %orig;
-    @try { CLDLoaderLayout((UIView *)self, NO); } @catch (__unused NSException *e) {}
+    @try { CLDLoaderLayout((UIView *)self, [CLDSafeKV(self,@"isAnimating") boolValue]); } @catch (__unused NSException *e) {}
 }
 - (void)startLoading {
     %orig;

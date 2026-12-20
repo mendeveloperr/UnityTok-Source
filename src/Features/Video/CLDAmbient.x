@@ -1,3 +1,4 @@
+#import "UnityTokPreferences.h"
 // UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
 // «Ambient-режим» (video.ambient, on by default; 2.1.5, owner: «как в YouTube: в зависимости от того, что происходит на
@@ -641,12 +642,12 @@ id UTVisibleEngine(UIWindow *window) {
 
 BOOL CLDModDisabled(void);
 %ctor {
+    if (CLDModDisabled()) return;
     CLDSettings *prefs=CLDSettings.shared;
-    if(![prefs objectForKey:@"video.backdrop"]){
+    if(![UnityTokPreferencesOrStandard() objectForKey:@"video.backdrop"]){
         id legacy=[prefs objectForKey:@"video.ambient"];
         [prefs setBool:(!legacy || [legacy boolValue] || [prefs boolForKey:@"video.dynamic"]) forKey:@"video.backdrop"];
     }
-    if (CLDModDisabled()) return;
     if (!objc_getClass("TTVideoEngine")) return;
     %init;
     NSTimer *tick = [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(__unused NSTimer *t) {
