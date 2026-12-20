@@ -60,31 +60,38 @@ static void UTRecordRelease(NSString *version){
         [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:@"unitytok.update" content:content trigger:[UNTimeIntervalNotificationTrigger triggerWithTimeInterval:10 repeats:NO]] withCompletionHandler:nil];
     }];
 }
+static CFTimeInterval utLastCheck;
+static void UTOfferRelease(NSString *version, NSUInteger attempts){
+    UIViewController *vc=UTWindow().rootViewController;
+    if(!vc.viewIfLoaded.window || vc.presentedViewController || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){
+        if(attempts)dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{UTOfferRelease(version,attempts-1);});
+        else utLastCheck=0;
+        return;
+    }
+    NSURL *store=[NSURL URLWithString:@"unitystore://update"];
+    BOOL found=[UIApplication.sharedApplication canOpenURL:store];
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:[@"Доступна версия " stringByAppendingString:version] message:found?@"Обновить UnityTok через UnityStore?":@"Скачай UnityStore в нашем Telegram-канале." preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Позже" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:found?@"Открыть UnityStore":@"Перейти в Telegram" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+        [UIApplication.sharedApplication openURL:found?store:[NSURL URLWithString:@"https://t.me/unitytok"] options:@{} completionHandler:nil];
+    }]];
+    [vc presentViewController:a animated:YES completion:nil];
+}
 static void UTUpdates(void){
-    static CFTimeInterval checked;
-    if(checked && CACurrentMediaTime()-checked<14400)return;
-    checked=CACurrentMediaTime();
+    if(utLastCheck && CACurrentMediaTime()-utLastCheck<14400)return;
+    utLastCheck=CACurrentMediaTime();
     NSURL *url=[NSURL URLWithString:@"https://unitystore-118.nity-ok.workers.dev/latest"];
     [[NSURLSession.sharedSession dataTaskWithRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:12] completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
-        if(error || !data.length || data.length>4096 || ![r isKindOfClass:NSHTTPURLResponse.class] || [(NSHTTPURLResponse *)r statusCode]!=200){dispatch_async(dispatch_get_main_queue(),^{checked=0;});return;}
+        if(error || !data.length || data.length>4096 || ![r isKindOfClass:NSHTTPURLResponse.class] || [(NSHTTPURLResponse *)r statusCode]!=200){dispatch_async(dispatch_get_main_queue(),^{utLastCheck=0;});return;}
         NSDictionary *j=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         if(![j isKindOfClass:NSDictionary.class] || ![j[@"build"] isKindOfClass:NSNumber.class] || ![j[@"version"] isKindOfClass:NSString.class] || ![j[@"version"] length]){
-            dispatch_async(dispatch_get_main_queue(),^{checked=0;});
+            dispatch_async(dispatch_get_main_queue(),^{utLastCheck=0;});
             return;
         }
         if([j[@"build"] integerValue]<=CLD_BUILD)return;
         dispatch_async(dispatch_get_main_queue(),^{
             UTRecordRelease(j[@"version"]);
-            UIViewController *vc=UTWindow().rootViewController;
-            if(!vc.viewIfLoaded.window || vc.presentedViewController){checked=0;return;}
-            NSURL *store=[NSURL URLWithString:@"unitystore://update"];
-            BOOL found=[UIApplication.sharedApplication canOpenURL:store];
-            UIAlertController *a=[UIAlertController alertControllerWithTitle:[@"Доступна версия " stringByAppendingString:j[@"version"]] message:found?@"Обновить UnityTok через UnityStore?":@"Скачай UnityStore в нашем Telegram-канале." preferredStyle:UIAlertControllerStyleAlert];
-            [a addAction:[UIAlertAction actionWithTitle:@"Позже" style:UIAlertActionStyleCancel handler:nil]];
-            [a addAction:[UIAlertAction actionWithTitle:found?@"Открыть UnityStore":@"Перейти в Telegram" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
-                [UIApplication.sharedApplication openURL:found?store:[NSURL URLWithString:@"https://t.me/unitytok"] options:@{} completionHandler:nil];
-            }]];
-            [vc presentViewController:a animated:YES completion:nil];
+            UTOfferRelease(j[@"version"],6);
         });
     }] resume];
 }

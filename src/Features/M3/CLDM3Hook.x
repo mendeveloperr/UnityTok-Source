@@ -318,6 +318,17 @@ static BOOL CLDNeedsAvatar(NSArray<UIView *> *btns) {
 
 #pragma mark - tab bar: our capsule
 
+static __weak id unityTokProfileItem;
+static BOOL UnityTokOpenAccounts(void) {
+    id item=unityTokProfileItem;
+    SEL action=NSSelectorFromString(@"customHandleLongPress");
+    if (![item respondsToSelector:action]) return NO;
+    @try {
+        ((void(*)(id,SEL))objc_msgSend)(item,action);
+        return YES;
+    } @catch (__unused NSException *e) { return NO; }
+}
+
 @interface CLDM3Item : UIControl
 @property (nonatomic, strong) UIView *pill;
 @property (nonatomic, strong) UIImageView *icon;
@@ -330,6 +341,7 @@ static BOOL CLDNeedsAvatar(NSArray<UIView *> *btns) {
 @implementation CLDM3Item
 - (void)unityTokSwitch:(UILongPressGestureRecognizer *)gesture {
     if(gesture.state!=UIGestureRecognizerStateBegan || ![CLDSettings.shared boolForKey:@"profile.quickSwitch"])return;
+    if(UnityTokOpenAccounts())return;
     UIView *source=self.source;
     SEL action=NSSelectorFromString(@"onLongTapWithSender:");
     if(![source respondsToSelector:action])return;
@@ -1699,7 +1711,8 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         it.userInteractionEnabled = !it.plus;   // TikTok's own "+" lies on top of it (see the bar hook)
         NSInteger role = CLDTabRole(title);
         it.avatar = role == 3 && gAvatar;
-        BOOL allowHold=(role==3 && [CLDSettings.shared boolForKey:@"profile.quickSwitch"] && [b respondsToSelector:NSSelectorFromString(@"onLongTapWithSender:")]);
+        BOOL profileTab=role==3 || (role<0 && !title.length && i+1==btns.count && !it.plus);
+        BOOL allowHold=profileTab && [CLDSettings.shared boolForKey:@"profile.quickSwitch"];
         if(it.accountHold.enabled!=allowHold)it.accountHold.enabled=allowHold;
         BOOL on = (NSInteger)i == sel && !it.plus;
         // Kept on every tab (a closing one fades it out); TikTok blanks the home title while
@@ -2367,10 +2380,6 @@ static void CLDResyncSoon(id tbc) {
 %end
 
 %hook TTKTabBarButton
-- (BOOL)isEnableLongClick {
-    if([CLDSettings.shared boolForKey:@"profile.quickSwitch"] && CLDTabRole(CLDTabTitle((UIView *)self))==3)return YES;
-    return %orig;
-}
 - (void)layoutSubviews {
     %orig;
     if (objc_getAssociatedObject(self, kGhostKey)) for (UIView *sv in ((UIView *)self).subviews) sv.alpha = 0;
@@ -3149,8 +3158,43 @@ static void CLDRelayoutLifted(void) {
 
 
 BOOL CLDModDisabled(void);
+%group UnityTokProfileRoute
+%hook TTKTabBarProfileItem
+- (NSInteger)itemType {
+    unityTokProfileItem=self;
+    return %orig;
+}
+- (NSInteger)itemTypeForRoute {
+    unityTokProfileItem=self;
+    return %orig;
+}
+%end
+%end
+
+%group UnityTokNativeHold
+%hook TTKTabBarButton
+- (BOOL)isEnableLongClick {
+    if(CLDTabRole(CLDTabTitle((UIView *)self))==3 && [CLDSettings.shared boolForKey:@"profile.quickSwitch"])return YES;
+    return %orig;
+}
+- (void)onLongTapWithSender:(id)sender {
+    if(CLDTabRole(CLDTabTitle((UIView *)self))==3 && [CLDSettings.shared boolForKey:@"profile.quickSwitch"] &&
+       (![sender isKindOfClass:UILongPressGestureRecognizer.class] || [(UILongPressGestureRecognizer *)sender state]==UIGestureRecognizerStateBegan) &&
+       UnityTokOpenAccounts())return;
+    %orig;
+}
+%end
+%end
+
 %ctor {
     if (CLDModDisabled()) return;   // 2.1.1 version gate: a revoked version installs nothing
+    Class profileClass=NSClassFromString(@"TTKTabBarProfileItem");
+    if([profileClass instancesRespondToSelector:@selector(itemType)] && [profileClass instancesRespondToSelector:@selector(itemTypeForRoute)]) {
+        %init(UnityTokProfileRoute);
+    }
+    if(NSClassFromString(@"TTKTabBarButton")) {
+        %init(UnityTokNativeHold);
+    }
     id banner = [CLDSettings.shared objectForKey:@"feature.profileBanner"];
     if (!banner || [banner boolValue]) %init(ProfileBanner);   // never set = on (defaults may not be registered yet)
     gTabBar = [CLDSettings.shared boolForKey:@"feature.m3TabBar"];
