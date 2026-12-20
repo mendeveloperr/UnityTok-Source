@@ -316,6 +316,7 @@ static CGFloat CLDScreenCornerRadius(void) {
 
 // 2.1.52 (owner: «не всё в одной куче, а всё разворачивается (настройки для функции)», the reference's disclosure): a function's
 // own settings opened under its row, as one more stretch of the same list.
+static const NSInteger kGroupTag = 7707;
 @interface CLDFnBody : UIView
 - (instancetype)initWithRows:(NSArray<CLDRowView *> *)rows;
 @end
@@ -324,6 +325,7 @@ static CGFloat CLDScreenCornerRadius(void) {
 }
 - (instancetype)initWithRows:(NSArray<CLDRowView *> *)rows {
     if ((self = [super initWithFrame:CGRectZero])) {
+        BOOL grouped=rows.firstObject.tag==kGroupTag;
         _rows = rows;
         CGFloat h = 0;
         for (NSUInteger i = 0; i < rows.count; i++) {
@@ -332,9 +334,19 @@ static CGFloat CLDScreenCornerRadius(void) {
             if (![row isKindOfClass:CLDRowView.class]) { h += row.bounds.size.height + 16 + (i ? 2 : 0); continue; }   // 2.1.54: an editor
             // 2.1.62 (owner: «вкладки, которые разворачиваются: не делай, чтобы потом доп подложки появлялись»): what opens is
             // more of the same card — no plate of its own under each inner row
-            row.tileTop = i == 0 ? 6 : 0;
-            row.tileBottom = i + 1 == rows.count ? 6 : 0;
-            row.tileFill = UIColor.clearColor;
+            if(grouped){
+                BOOL heading=row.tag==kGroupTag;
+                BOOL last=i+1==rows.count || rows[i+1].tag==kGroupTag;
+                CGFloat radius=CLDTheme.shared.design==CLDDesignTikTok?9:18;
+                row.tileTop=heading?radius:3;
+                row.tileBottom=last?radius:3;
+                row.tileFill=heading?[CLDTheme.shared.accentBright colorWithAlphaComponent:.16]:CLDTheme.shared.surface2;
+                if(heading && i)h+=10;
+            }else{
+                row.tileTop = i == 0 ? 6 : 0;
+                row.tileBottom = i + 1 == rows.count ? 6 : 0;
+                row.tileFill = UIColor.clearColor;
+            }
             h += [row preferredHeight] + (i ? 2 : 0);
         }
         self.bounds = CGRectMake(0, 0, 320, h);
@@ -345,6 +357,7 @@ static CGFloat CLDScreenCornerRadius(void) {
     [super layoutSubviews];
     CGFloat y = 0, W = self.bounds.size.width;
     for (CLDRowView *row in _rows) {
+        if(y>0 && row.tag==kGroupTag)y+=10;
         if (![row isKindOfClass:CLDRowView.class]) {
             CGFloat h = row.bounds.size.height;
             row.frame = CGRectMake(8, y + 8, W - 16, h);
@@ -1969,7 +1982,7 @@ static UIImage *CLDAaImage(UIFont *f) {
     NSArray *names=UnityTokPaletteNames();
     NSUInteger selected=[CLDSettings.shared integerForKey:@"profile.gradientTone"];
     if(selected>=names.count)selected=0;
-    CLDRowView *row=[[CLDRowView alloc] initWithSymbol:@"paintpalette" title:@"Палитра" subtitle:names[selected] trailing:CLDTrailingNone];
+    CLDRowView *row=[[CLDRowView alloc] initWithSymbol:@"paintpalette" title:names[selected] subtitle:nil trailing:CLDTrailingNone];
     UIStackView *grid=[[UIStackView alloc] initWithFrame:CGRectMake(0,0,240,144)];
     grid.axis=UILayoutConstraintAxisVertical;
     grid.distribution=UIStackViewDistributionFillEqually;
@@ -2229,7 +2242,7 @@ static UIColor *CLDHexColor(NSString *h) {
 }
 // A group heading inside a section's list (0.42). Not a real row: on a section page the rows
 // after it go to their own card under this small title; in search it is left out.
-static const NSInteger kGroupTag = 7707;
+
 - (CLDRowView *)groupRow:(NSString *)name {
     CLDRowView *r = [[CLDRowView alloc] initWithSymbol:@"circle" title:name subtitle:nil trailing:CLDTrailingNone];
     r.tag = kGroupTag;
@@ -2440,7 +2453,8 @@ static const NSInteger kGroupTag = 7707;
                 if(children.count){
                     r.disclosure=NO;r.onTap=nil;r.below=nil;
                     if(r.onToggle)[self.stack addArrangedSubview:[self cardWithRows:@[r]]];
-                    [self.stack addArrangedSubview:[self cardWithRows:children]];
+                    if(((UIView *)children.firstObject).tag==kGroupTag)[self unityTokAppendGroups:children];
+                    else [self.stack addArrangedSubview:[self cardWithRows:children]];
                 }else [self.stack addArrangedSubview:[self cardWithRows:@[r]]];
                 return;
             }
@@ -2469,6 +2483,10 @@ static const NSInteger kGroupTag = 7707;
         return;
     }
     if (![self.page hasPrefix:@"fn:"] && [self addSubsectionIndex:rows]) return;
+    [self unityTokAppendGroups:rows];
+}
+
+- (void)unityTokAppendGroups:(NSArray<CLDRowView *> *)rows {
     NSMutableArray<CLDRowView *> *chunk = [NSMutableArray array];
     NSString *name = nil;
     void (^flush)(void) = ^{
@@ -2613,7 +2631,7 @@ static NSMutableDictionary<NSString *, NSString *> *gFnKeys;   // page → the f
     head.onInfo = ^{ [ws showDetailOf:weakHead]; };
     head.disclosure = YES;
     head.expanded = open;
-    NSArray<CLDRowView *> *inner = [self withoutGroups:opts];
+    NSArray<CLDRowView *> *inner = [key isEqualToString:@"profile.gradient"] ? opts : [self withoutGroups:opts];
     if(self.subpage && self.utFunction && [self.utFunction isEqual:head.titleText])
         objc_setAssociatedObject(head,@selector(utLayoutPicker),inner,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (open && inner.count && !self.utFunction) head.below = [[CLDFnBody alloc] initWithRows:inner];
@@ -2914,13 +2932,17 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self groupRow:CLDL(@"Вид профиля")],
         // 2.1.10 (owner, photo 2): plates under the counters and the bio, capsule buttons, the avatar's side.
         [self fn:[self toggleRow:@"paintpalette" title:@"Градиент ника" subtitle:@"перелив имени и @username" key:@"profile.gradient"] key:@"profile.gradient" options:@[
+            [self groupRow:@"Палитра"],
             [self unityTokPaletteRow],
-            [self choiceRow:@"speedometer" title:@"Скорость" key:@"profile.flowSpeed" labels:@[@"Обычная",@"Медленная",@"Быстрая"]],
-            [self choiceRow:@"arrow.left.arrow.right" title:@"Направление" key:@"profile.flowDirection" labels:@[@"→",@"←",@"↘",@"↓"]],
-            [self toggleRow:@"pause.circle" title:@"Без движения" subtitle:@"оставить статичный градиент" key:@"profile.flowStatic"],
+            [self groupRow:@"Свои цвета"],
             [self valueRow:@"circle.fill" title:@"Цвет 1" value:[@"#" stringByAppendingString:([CLDSettings.shared objectForKey:@"profile.stop0"] ?: @"FF478B")] tap:^{ [ws pickColorForKey:@"profile.stop0" title:@"Цвет 1"]; }],
             [self valueRow:@"circle.fill" title:@"Цвет 2" value:[@"#" stringByAppendingString:([CLDSettings.shared objectForKey:@"profile.stop1"] ?: @"945DFF")] tap:^{ [ws pickColorForKey:@"profile.stop1" title:@"Цвет 2"]; }],
             [self valueRow:@"circle.fill" title:@"Цвет 3" value:[@"#" stringByAppendingString:([CLDSettings.shared objectForKey:@"profile.stop2"] ?: @"32DDEB")] tap:^{ [ws pickColorForKey:@"profile.stop2" title:@"Цвет 3"]; }],
+            [self groupRow:@"Движение"],
+            [self choiceRow:@"speedometer" title:@"Скорость" key:@"profile.flowSpeed" labels:@[@"Обычная",@"Медленная",@"Быстрая"]],
+            [self choiceRow:@"arrow.left.arrow.right" title:@"Направление" key:@"profile.flowDirection" labels:@[@"→",@"←",@"↘",@"↓"]],
+            [self toggleRow:@"pause.circle" title:@"Без движения" subtitle:@"оставить статичный градиент" key:@"profile.flowStatic"],
+            [self groupRow:@"Где показывать"],
             [self toggleRow:@"person.2" title:@"Также в чужих профилях" subtitle:@"по умолчанию только в своём" key:@"profile.gradientOthers"]
         ]],
         [self fn:[self toggleRow:@"person.crop.rectangle" title:CLDL(@"Новый вид профиля")
