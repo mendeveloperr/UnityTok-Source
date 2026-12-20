@@ -82,7 +82,7 @@ static const CGFloat kLambda = 34;   // wave length, pt (stretched, photo 1)
     _wave.lineWidth = dots ? 3 : line;
     _rest.lineWidth = dots ? 3 : MAX(2, line - 1.2);
     [_wave removeAnimationForKey:@"cld.flow"];
-    if (wave && !UIAccessibilityIsReduceMotionEnabled()) {
+    if (wave && !CLDPerfMode() && !UIAccessibilityIsReduceMotionEnabled()) {
         CABasicAnimation *flow = [CABasicAnimation animationWithKeyPath:@"position.x"];
         flow.fromValue = @(_wave.position.x);
         flow.toValue = @(_wave.position.x - kLambda);

@@ -64,6 +64,11 @@ static void CLDToast(NSString *text) {
 
 static __weak id gTranslator;              // the comment panel's AWECommentsTranslationController
 static BOOL gTranslateAll = NO;
+static __weak id unityTokCommentPanel;
+static __weak UIButton *unityTokTranslateControl;
+static BOOL UnityTokTranslateEnabled(void){
+    return [CLDSettings.shared boolForKey:@"comments.translateAll"];
+}
 static NSMutableSet<NSString *> *gSent;    // comment ids already sent this panel session
 static NSMutableArray *gQueue;
 static BOOL gFlushScheduled;
@@ -81,7 +86,7 @@ static void CLDFlushTranslate(void) {
     gFlushScheduled = NO;
     id t = gTranslator;
     SEL sel = NSSelectorFromString(@"_translateComments:skipRefresh:forceTranslate:extraParams:");
-    if (!gTranslateAll || !gQueue.count || !CLDTranslatorUsable(t, sel)) { [gQueue removeAllObjects]; return; }
+    if (!UnityTokTranslateEnabled() || !gTranslateAll || !gQueue.count || !CLDTranslatorUsable(t, sel)) { [gQueue removeAllObjects]; return; }
     NSArray *batch = [gQueue copy];
     [gQueue removeAllObjects];
     @try {
@@ -91,7 +96,7 @@ static void CLDFlushTranslate(void) {
 }
 
 static void CLDQueueComment(id comment) {
-    if (!gTranslateAll || !comment) return;
+    if (!gTranslateAll || !comment || !UnityTokTranslateEnabled()) return;
     NSString *cid = [CLDKV(comment, @"commentID") description] ?: [CLDKV(comment, @"cid") description];
     if (!cid.length || [gSent containsObject:cid]) return;
     if (!gSent) gSent = [NSMutableSet set];
@@ -142,6 +147,7 @@ static id CLDFindTranslator(UIView *root, int depth) {
 %hook AWECommentsTranslationController
 - (id)initWithCommentPanelStyle:(NSInteger)style referString:(id)refer awemeModel:(id)aweme {
     id r = %orig;
+    [gQueue removeAllObjects];
     gTranslator = r;
     gTranslateAll = NO;
     [gSent removeAllObjects];
@@ -149,10 +155,56 @@ static id CLDFindTranslator(UIView *root, int depth) {
 }
 - (id)initWithCommentPanelStyle:(NSInteger)style referString:(id)refer {
     id r = %orig;
+    [gQueue removeAllObjects];
     gTranslator = r;
     gTranslateAll = NO;
     [gSent removeAllObjects];
     return r;
+}
+%end
+
+static void UnityTokQueueList(id list) {
+    if(!gTranslateAll || ![list isKindOfClass:NSArray.class])return;
+    Class cls=NSClassFromString(@"AWECommentModel");
+    for(id item in list)if([item isKindOfClass:cls])CLDQueueComment(item);
+}
+static void UnityTokQueuePanel(id panel){
+    if(!gTranslateAll || !panel || CLDKV(panel,@"translationController")!=gTranslator)return;
+    id manager=CLDKV(panel,@"listManager");
+    for(NSString *key in @[@"comments",@"dataSource",@"items",@"commentList",@"dataArray"])
+        UnityTokQueueList(CLDKV(manager,key));
+    UnityTokQueueList(CLDKV(panel,@"commentsToUpdateTranslation"));
+    UnityTokQueueList(CLDKV(panel,@"_subComments"));
+}
+static void UnityTokCancelBatch(void){
+    gTranslateAll=NO;
+    [gQueue removeAllObjects];
+    SEL show=NSSelectorFromString(@"_showOriginalContentForCommentIDs:skipRefresh:");
+    id translator=gTranslator;
+    if(gSent.count && [translator respondsToSelector:show]){
+        @try { ((void(*)(id,SEL,id,BOOL))objc_msgSend)(translator,show,gSent.allObjects,NO); }
+        @catch(__unused NSException *e){}
+    }
+    [gSent removeAllObjects];
+    unityTokTranslateControl.selected=NO;
+}
+%hook TTKCommentTranslationComponent
+- (void)componentMount { %orig; unityTokCommentPanel=self; }
+- (void)componentUnmount {
+    if(unityTokCommentPanel==self){UnityTokCancelBatch();unityTokCommentPanel=nil;}
+    %orig;
+}
+- (void)dataDidFinishLoadMore:(id)data error:(id)error {
+    %orig;
+    if(!error && self==unityTokCommentPanel && gTranslateAll){UnityTokQueueList(data);UnityTokQueuePanel(self);}
+}
+- (void)dataRefreshDidFetchSubComment:(id)data error:(id)error {
+    %orig;
+    if(!error && self==unityTokCommentPanel && gTranslateAll){UnityTokQueueList(data);UnityTokQueuePanel(self);}
+}
+- (void)dataDidInsertCommentArray:(id)models atIndexPath:(id)path animated:(BOOL)animated {
+    %orig;
+    if(self==unityTokCommentPanel)UnityTokQueueList(models);
 }
 %end
 
@@ -175,8 +227,10 @@ static CGAffineTransform CLDTranslateBase(void) { return CGAffineTransformMakeTr
 }
 - (void)cldTap {
     [[UISelectionFeedbackGenerator new] selectionChanged];
-    id t = gTranslator;
-    if (!t) gTranslator = t = CLDFindTranslator(self.window, 40);
+    if(!UnityTokTranslateEnabled())return;
+    if(gTranslateAll){UnityTokCancelBatch();[self cldRestyle];CLDToast(@"Показаны оригиналы");return;}
+    id t=CLDFindTranslator(self.window,40) ?: CLDKV(unityTokCommentPanel,@"translationController") ?: gTranslator;
+    gTranslator=t;
     BOOL usable = CLDTranslatorUsable(t, NSSelectorFromString(@"_translateComments:skipRefresh:forceTranslate:extraParams:"));
     CLDLog(@"translate-all: tap, translator=%@ usable=%d", t ? NSStringFromClass([t class]) : @"нет", usable);
     if (!usable) {
@@ -190,18 +244,10 @@ static CGAffineTransform CLDTranslateBase(void) { return CGAffineTransformMakeTr
         [UIView animateWithDuration:0.4 delay:0 usingSpringWithDamping:0.55 initialSpringVelocity:0.8 options:0
                          animations:^{ self.transform = CLDTranslateBase(); [self cldRestyle]; } completion:nil];
     }];
-    if (gTranslateAll) {
-        [gSent removeAllObjects];
-        CLDCollectComments(self.window, 40);
-        CLDToast(@"Перевожу комментарии…");
-    } else {
-        // TikTok's own toggle restores originals for what it translated.
-        SEL show = NSSelectorFromString(@"_showOriginalContentForCommentIDs:skipRefresh:");
-        if ([t respondsToSelector:show] && gSent.count)
-            @try { ((void (*)(id, SEL, id, BOOL))objc_msgSend)(t, show, gSent.allObjects, NO); } @catch (__unused NSException *e) {}
-        [gSent removeAllObjects];
-        CLDToast(@"Показаны оригиналы");
-    }
+    [gSent removeAllObjects];
+    UnityTokQueuePanel(unityTokCommentPanel);
+    CLDCollectComments(self.window,40);
+    CLDToast(@"Перевожу комментарии…");
 }
 @end
 
@@ -211,7 +257,15 @@ static const void *kTranslateBtnKey = &kTranslateBtnKey;
 - (void)didMoveToWindow {
     %orig;
     UIStackView *st = (UIStackView *)self;
-    if (!st.window || objc_getAssociatedObject(st, kTranslateBtnKey)) return;
+    if(!st.window)return;
+    CLDTranslateButton *previous=objc_getAssociatedObject(st,kTranslateBtnKey);
+    if(previous){
+        unityTokTranslateControl=previous;
+        previous.hidden=!UnityTokTranslateEnabled();
+        previous.selected=gTranslateAll;
+        [previous cldRestyle];return;
+    }
+    if(!UnityTokTranslateEnabled())return;
     CLDTranslateButton *b = [CLDTranslateButton buttonWithType:UIButtonTypeCustom];
     UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightBold];
     UIImage *glyph = [UIImage systemImageNamed:@"translate" withConfiguration:cfg] ?: [UIImage systemImageNamed:@"character.bubble" withConfiguration:cfg];
@@ -222,6 +276,7 @@ static const void *kTranslateBtnKey = &kTranslateBtnKey;
     b.layer.cornerRadius = 14;
     b.layer.cornerCurve = kCACornerCurveContinuous;
     b.accessibilityLabel = CLDL(@"Перевести все комментарии");
+    unityTokTranslateControl=b;
     b.selected = gTranslateAll;
     [b cldRestyle];
     [b addTarget:b action:@selector(cldTap) forControlEvents:UIControlEventTouchUpInside];
@@ -716,6 +771,11 @@ BOOL CLDModDisabled(void);
 %ctor {
     if (CLDModDisabled()) return;   // 2.1.1 version gate: a revoked version installs nothing
     %init;
+    [NSNotificationCenter.defaultCenter addObserverForName:CLDSettingsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){
+        BOOL enabled=UnityTokTranslateEnabled();
+        if(!enabled && gTranslateAll)UnityTokCancelBatch();
+        unityTokTranslateControl.hidden=!enabled;
+    }];
     CLDInstallCopyHooks();
     NSArray *classes = CLDABClasses();
     // Profile banner (TikTok's own "profile background"): -[TIKTOKProfileEditMainViewController

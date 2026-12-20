@@ -1092,6 +1092,7 @@ static AVAudioPlayer *gMeow;
         [i.widthAnchor constraintEqualToConstant:36], [i.heightAnchor constraintEqualToConstant:44],
         [l.trailingAnchor constraintLessThanOrEqualToAnchor:i.leadingAnchor constant:-2],
     ]];
+    __weak typeof(self) weakPerf=self;
     __weak UIButton *wt = tile;
     __weak UIImageView *wic = ic;
     __weak UILabel *wl = l;
@@ -1100,6 +1101,7 @@ static AVAudioPlayer *gMeow;
         [[UIImpactFeedbackGenerator new] impactOccurred];
         BOOL now = ![CLDSettings.shared storedBoolForKey:key];
         [CLDSettings.shared setBool:now forKey:key];
+        if(now && [key isEqual:@"perf.mode"])[weakPerf unityTokPerformancePrompt];
         [UIView animateWithDuration:UTTime(0.25) delay:0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionCurveEaseInOut animations:^{
             wt.backgroundColor = now ? t.accentPillBg : t.surface;
             wic.tintColor = now ? onInk : acc;
@@ -1183,7 +1185,7 @@ static AVAudioPlayer *gMeow;
         pair([self quickToggle:@"eye.slash" title:CLDL(@"Призрак") key:@"feature.ghost"
                          info:CLDL(@"Собеседник не видит, что ты прочитал сообщение, смотрел историю, заходил в профиль, печатаешь или в сети.")],
              [self quickToggle:@"speedometer" title:CLDL(@"Быстрый режим") key:@"perf.mode"
-                         info:CLDL(@"Все функции остаются включёнными, тяжёлые эффекты становятся легче: размытие в движении короче и реже, Ambient смотрит на видео раз в секунду, юники и невесомость идут на 60 кадрах, частиц вдвое меньше, ники переливаются плавно, но реже, у стеклянного таббара нет изгиба по краю.")]),
+                         info:CLDL(@"Отключает эффекты UnityTok, анимации интерфейса и переходы между страницами. Видео продолжает воспроизводиться. После выключения настройки эффектов восстановятся.")]),
         pair([self quickToggle:@"forward.end.fill" title:CLDL(@"Пропуск спонсоров") key:@"sponsor.skip"
                          info:CLDL(@"рекламные вставки в видео пропускаются сами, по звуку")],
              [self quickToggle:@"car.fill" title:CLDL(@"Укачивание") key:@"fun.motionCues"
@@ -1403,6 +1405,11 @@ static AVAudioPlayer *gMeow;
         @"feature.videoMeta": CLDL(@"Рядом с ником автора на любом видео — сколько ему и флаг страны, откуда оно выложено. На видео из профиля заменяет надпись TikTok «· N назад»."),
         @"feature.roundCovers": CLDL(@"Обложки видео в профилях, поиске и других списках — со скруглёнными углами. Степень скругления — строкой ниже."),
         @"feature.readAll": CLDL(@"Зажми вкладку «Входящие» — мод предложит прочитать все уведомления и чаты на сервере, чтобы счётчик не висел. Работает и с режимом призрака: на время чтения он отступает."),
+        @"comments.translateAll": @"Нажми кнопку перевода в шапке комментариев. TikTok переведёт загруженные комментарии и новые ответы при прокрутке. Нажми ещё раз для возврата оригиналов.",
+        @"profile.quickSwitch": @"Удерживай нижнюю вкладку «Профиль», чтобы открыть список уже добавленных аккаунтов TikTok.",
+        @"feed.fastStart": @"При запуске UnityTok раньше начинает штатную предзагрузку рекомендаций. Эффект зависит от сети. В режиме энергосбережения предзагрузка не запускается.",
+        @"oled.blackUI": @"Меняет нейтральные фоны интерфейса на чистый чёрный. Видео, фотографии и акцентные цвета сохраняются.",
+        @"oled.blackKeyboard": @"Запрашивает тёмную клавиатуру и затемняет её фон. Внешние клавиатуры и системные окна могут использовать собственную тему.",
         @"profile.gradient": @"Окрашивает имя и @username только на этом устройстве. Выбор любого из трёх цветов включает свою палитру. Можно менять скорость и направление или оставить цвета неподвижными.",
         @"video.backdrop": CLDL(@"Выбери цветное свечение Ambient или размытую копию кадра на полях видео."),
         @"feed.smartPause": CLDL(@"Когда проводные или Bluetooth-наушники отключаются, текущий ролик в ленте ставится на паузу. При подключении он не запустится сам. Снятие одного наушника без отключения звука зависит от датчиков гарнитуры."),
@@ -1424,7 +1431,7 @@ static AVAudioPlayer *gMeow;
         @"feed.repostAccent": @"Подсвечивает подпись о репосте в ленте цветом акцента.",
         @"speed.boost": @"Удерживай край видео для временного ускорения. После отпускания плеер возвращает обычную скорость. Для постоянной скорости текущего ролика открой меню видео и выбери скорость в одном из двух рядов.",
 
-        @"perf.mode": CLDL(@"Все функции остаются включёнными, тяжёлые эффекты становятся легче: размытие в движении короче и реже, Ambient смотрит на видео раз в секунду, юники и невесомость идут на 60 кадрах, частиц вдвое меньше, ники переливаются плавно, но реже, у стеклянного таббара нет изгиба по краю."),
+        @"perf.mode": CLDL(@"Отключает эффекты UnityTok, анимации интерфейса и переходы между страницами. Видео продолжает воспроизводиться. После выключения настройки эффектов восстановятся."),
         @"fun.motionBlur": CLDL(@"Настоящее размытие в движении: пока лента, комментарии или длинный список (например, «Входящие») прокручиваются, картинка смазывается вдоль движения — чем быстрее, тем длиннее шлейф, как выдержка у камеры. Шапка и нижняя панель остаются чёткими. Не включается в режиме энергосбережения."),
         @"feature.accentText": CLDL(@"Тёмный и серый текст TikTok и значки (иконки вкладок, кнопок) — в тёмных и приглушённых тонах акцента. Белый текст на видео не меняется. Полностью — после перезапуска."),
     };
@@ -2234,6 +2241,8 @@ static UIColor *CLDHexColor(NSString *h) {
             return;
         }
         [CLDSettings.shared setBool:on forKey:key];
+        if(on && [key isEqual:@"perf.mode"])[ws unityTokPerformancePrompt];
+        if([key hasPrefix:@"oled.black"])[ws rebuild];
     };
     r.detail = [CLDTheme styled:[CLDSettingsViewController rowDetails][key]];
     __weak CLDRowView *wr = r;
@@ -2912,6 +2921,8 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self toggleRow:@"square.on.square" title:CLDL(@"Цвет акцента на все фоны")
                subtitle:CLDL(@"фоны, плашки, кнопки и чипы TikTok в тонах акцента") key:@"feature.accentSurfaces"],
         [self groupRow:CLDL(@"Вид")],
+        [self toggleRow:@"moon.fill" title:@"AMOLED интерфейс" subtitle:@"чёрный фон страниц и панелей" key:@"oled.blackUI"],
+        [self toggleRow:@"keyboard" title:@"AMOLED клавиатура" subtitle:@"чёрный фон клавиатуры в приложении" key:@"oled.blackKeyboard"],
         [self toggleRow:@"dock.rectangle" title:CLDL(@"Новый таббар")
                subtitle:CLDL(@"капсула Material 3, вкладка раскрывается с подписью · после перезапуска") key:@"feature.m3TabBar"],
         [self valueRow:@"plus.app" title:CLDL(@"Кнопка «+»") value:[self plusModeName] tap:^{
@@ -2930,6 +2941,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     // Профиль, Лента и видео, Чаты, Приватность, Огонёк, Смифно; small groups stay inside them, big ones are subsections.
     [self addSection:CLDL(@"Профиль") rows:@[
         [self groupRow:CLDL(@"Вид профиля")],
+        [self toggleRow:@"person.2" title:@"Быстрая смена аккаунта" subtitle:@"удерживай вкладку «Профиль»" key:@"profile.quickSwitch"],
         // 2.1.10 (owner, photo 2): plates under the counters and the bio, capsule buttons, the avatar's side.
         [self fn:[self toggleRow:@"paintpalette" title:@"Градиент ника" subtitle:@"перелив имени и @username" key:@"profile.gradient"] key:@"profile.gradient" options:@[
             [self groupRow:@"Палитра"],
@@ -3071,6 +3083,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         }],
         ]],
         [self groupRow:CLDL(@"Лента")],
+        [self toggleRow:@"bolt.fill" title:@"Ускоренная загрузка ленты" subtitle:@"заранее запрашивает ленту при запуске" key:@"feed.fastStart"],
         [self valueRow:@"square.stack.3d.down.right" title:CLDL(@"Анимация листания")
                  value:UTScrollNames()[UTOption(@"feed.themeScroll", 0, 9)] tap:^{
             CLDShowScrollAnimPicker(ws, UTOption(@"feed.themeScroll", 0, 9), ^(NSInteger index) {
@@ -3115,6 +3128,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     }
     [self addSection:CLDL(@"Чаты") rows:@[
         [self groupRow:CLDL(@"Комментарии")],
+        [self toggleRow:@"character.bubble" title:@"Перевести все комментарии" subtitle:@"повторное нажатие возвращает оригиналы" key:@"comments.translateAll"],
         [self toggleRow:@"text.alignleft" title:CLDL(@"Полные комменты") subtitle:CLDL(@"комментарии сразу целиком, без «…ещё»") key:@"comments.expandAll"],
         [self valueRow:@"photo.on.rectangle.angled" title:CLDL(@"Фон комментариев")
                  value:[[CLDSettings.shared objectForKey:@"comments.bg"] length] ? CLDL(@"свой") : CLDL(@"нет") tap:^{ [ws pickCommentBackground]; }],
@@ -3435,7 +3449,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         }],
         [self toggleRow:@"lightbulb" title:CLDL(@"Гирлянда огоньков") subtitle:CLDL(@"на ёлке в NewYear UI") key:@"winter.garland"],
         [self toggleRow:@"gift" title:CLDL(@"Полуночный сюрприз") subtitle:CLDL(@"31 декабря и 1 января") key:@"winter.surprise"],
-        [self toggleRow:@"speedometer" title:CLDL(@"Режим производительности") subtitle:CLDL(@"облегчает тяжёлые эффекты, функции остаются") key:@"perf.mode"],
+        [self toggleRow:@"speedometer" title:CLDL(@"Режим производительности") subtitle:CLDL(@"отключает эффекты и переходы, сохраняя видео") key:@"perf.mode"],
         fxPress,
         [self valueRow:@"heart.fill" title:CLDL(@"Анимация лайка") value:[self nameIn:@[CLDL(@"Печенье"), CLDL(@"Летит в кнопку"), CLDL(@"Новогодний"), CLDL(@"TikTok")] at:[CLDSettings.shared integerForKey:@"like.anim"]] tap:^{
             [CLDSheet showOptionsFrom:ws title:CLDL(@"Анимация лайка") options:@[CLDL(@"Печенье — сердце в кнопке становится печеньем"), CLDL(@"Летит в кнопку — двойной тап, сердце летит к лайку"), CLDL(@"Новогодний — снежинки вокруг сердца"), @"TikTok"] swatches:nil
@@ -5187,6 +5201,13 @@ void CLDLockCreateCode(void (^done)(NSString *code));
 // 0.75 (owner: «окно о перезагрузке мгновенно закрывается, и мод зависает»): it was shown from inside
 // the emoji list's pick callback, while that list was still closing — the new sheet went with it and
 // the screen stayed blocked. Now only after the list is really gone (as «Своя тема», 0.72).
+- (void)unityTokPerformancePrompt {
+    __weak typeof(self) weak=self;
+    dispatch_async(dispatch_get_main_queue(),^{
+        if(!weak.view.window || weak.presentedViewController || !CLDPerfMode())return;
+        [CLDSheet showActionsFrom:weak title:@"Перезапустить UnityTok?" subtitle:@"Режим производительности включён. Чтобы остановить уже запущенные эффекты, можно закрыть UnityTok и открыть его снова." actions:@[@"Закрыть UnityTok",@"Позже"] symbols:@[@"arrow.clockwise",@"clock"] destructive:-1 onPick:^(NSInteger i){if(i==0)[weak relaunchApp];}];
+    });
+}
 - (void)utSuggestRestart {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(utShowAccentPrompt) object:nil];
     [self performSelector:@selector(utShowAccentPrompt) withObject:nil afterDelay:0.55];

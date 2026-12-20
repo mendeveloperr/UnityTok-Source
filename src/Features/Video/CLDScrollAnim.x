@@ -5,7 +5,7 @@
 #import "UTScrollEffect.h"
 
 static NSInteger CLDScrollMode(void) {
-    return UIAccessibilityIsReduceMotionEnabled() ? 0 : UTScrollStyle(UTOption(@"feed.themeScroll", 0, 9));
+    return (CLDPerfMode() || UIAccessibilityIsReduceMotionEnabled()) ? 0 : UTScrollStyle(UTOption(@"feed.themeScroll", 0, 9));
 }
 
 static char utOriginalAlpha,kDotsKey, kNativeTransformKey, kAnimatedPages;

@@ -554,7 +554,7 @@ static void UTStyleLabel(UILabel *label,BOOL own){
     NSArray *colors=UnityTokPalette([s integerForKey:@"profile.gradientTone"]);
     NSInteger direction=[s integerForKey:@"profile.flowDirection"];
     NSInteger speed=[s integerForKey:@"profile.flowSpeed"];
-    BOOL still= [s boolForKey:@"profile.flowStatic"];
+    BOOL still=CLDPerfMode() || [s boolForKey:@"profile.flowStatic"];
     NSArray *signature=@[colors,@(direction),@(speed),@(still)];
     if([ink.signature isEqual:signature])return;
     ink.signature=signature;

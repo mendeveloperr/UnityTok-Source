@@ -325,8 +325,18 @@ static BOOL CLDNeedsAvatar(NSArray<UIView *> *btns) {
 @property (nonatomic, strong) UILabel *badge;
 @property (nonatomic, weak) UIView *source;    // TikTok's button
 @property (nonatomic) BOOL plus, avatar;
+@property(nonatomic,strong) UILongPressGestureRecognizer *accountHold;
 @end
 @implementation CLDM3Item
+- (void)unityTokSwitch:(UILongPressGestureRecognizer *)gesture {
+    if(gesture.state!=UIGestureRecognizerStateBegan || ![CLDSettings.shared boolForKey:@"profile.quickSwitch"])return;
+    UIView *source=self.source;
+    SEL action=NSSelectorFromString(@"onLongTapWithSender:");
+    if(![source respondsToSelector:action])return;
+    @try {
+        ((void(*)(id,SEL,id))objc_msgSend)(source,action,gesture);
+    } @catch(__unused NSException *e){}
+}
 @end
 
 @interface CLDM3TabBar : UIView <UIGestureRecognizerDelegate>
@@ -890,6 +900,7 @@ static BOOL CLDGestureOutside(UIGestureRecognizer *o, UIView *bar) { return !o.v
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
     if (g != _press) return YES;
+    if([self itemAtX:[g locationInView:self].x].accountHold.enabled)return NO;
     CLDM3Item *sel = [self selectedItem];
     return CLDBarDesign() == 1 && sel && CGRectContainsPoint(CGRectInset(sel.frame, -2, -8), [g locationInView:self]);
 }
@@ -1368,6 +1379,11 @@ static UIColor *CLDBlendColor(UIColor *a, UIColor *b, CGFloat t) {
 
 - (CLDM3Item *)makeItem {
     CLDM3Item *it = [CLDM3Item new];
+    UILongPressGestureRecognizer *switcher=[[UILongPressGestureRecognizer alloc]initWithTarget:it action:@selector(unityTokSwitch:)];
+    switcher.minimumPressDuration=.42;
+    switcher.enabled=NO;
+    [it addGestureRecognizer:switcher];
+    it.accountHold=switcher;
     it.pill = [UIView new];
     it.pill.userInteractionEnabled = NO;
     it.pill.layer.cornerCurve = kCACornerCurveContinuous;
@@ -1683,6 +1699,8 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         it.userInteractionEnabled = !it.plus;   // TikTok's own "+" lies on top of it (see the bar hook)
         NSInteger role = CLDTabRole(title);
         it.avatar = role == 3 && gAvatar;
+        BOOL allowHold=(role==3 && [CLDSettings.shared boolForKey:@"profile.quickSwitch"] && [b respondsToSelector:NSSelectorFromString(@"onLongTapWithSender:")]);
+        if(it.accountHold.enabled!=allowHold)it.accountHold.enabled=allowHold;
         BOOL on = (NSInteger)i == sel && !it.plus;
         // Kept on every tab (a closing one fades it out); TikTok blanks the home title while
         // it refreshes — the last real title stays.
@@ -2349,6 +2367,10 @@ static void CLDResyncSoon(id tbc) {
 %end
 
 %hook TTKTabBarButton
+- (BOOL)isEnableLongClick {
+    if([CLDSettings.shared boolForKey:@"profile.quickSwitch"] && CLDTabRole(CLDTabTitle((UIView *)self))==3)return YES;
+    return %orig;
+}
 - (void)layoutSubviews {
     %orig;
     if (objc_getAssociatedObject(self, kGhostKey)) for (UIView *sv in ((UIView *)self).subviews) sv.alpha = 0;

@@ -2,7 +2,7 @@
 #import <UIKit/UIKit.h>
 #import "CLDSettings.h"
 static inline NSInteger UTFeel(void) {
-    return UIAccessibilityIsReduceMotionEnabled()?2:[CLDSettings.shared integerForKey:@"settings.motionStyle"];
+    return (CLDPerfMode() || UIAccessibilityIsReduceMotionEnabled())?2:[CLDSettings.shared integerForKey:@"settings.motionStyle"];
 }
 static inline CGFloat UTTime(CGFloat base) {
     if (UTFeel()==2) return 0;

@@ -35,7 +35,7 @@ static void UTIntro(void){
     logo.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleRightMargin|UIViewAutoresizingFlexibleTopMargin|UIViewAutoresizingFlexibleBottomMargin;
     logo.layer.cornerRadius=25;logo.clipsToBounds=YES;[view addSubview:logo];[w addSubview:view];utSplash=view;
     [view addAction:[UIAction actionWithHandler:^(UIAction *action){UTFinishIntro();}] forControlEvents:UIControlEventTouchUpInside];
-    if(!UIAccessibilityIsReduceMotionEnabled()){
+    if(!CLDPerfMode() && !UIAccessibilityIsReduceMotionEnabled()){
         logo.transform=CGAffineTransformMakeScale(.75,.75);
         [UIView animateWithDuration:.35 delay:0 usingSpringWithDamping:.86 initialSpringVelocity:0 options:0 animations:^{logo.transform=CGAffineTransformIdentity;} completion:nil];
     }
@@ -65,7 +65,7 @@ static void UTUpdates(void){
     if(checked && CACurrentMediaTime()-checked<14400)return;
     checked=CACurrentMediaTime();
     NSURL *url=[NSURL URLWithString:@"https://unitystore-118.nity-ok.workers.dev/latest"];
-    [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
+    [[NSURLSession.sharedSession dataTaskWithRequest:[NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:12] completionHandler:^(NSData *data,NSURLResponse *r,NSError *error){
         if(error || !data.length || data.length>4096 || ![r isKindOfClass:NSHTTPURLResponse.class] || [(NSHTTPURLResponse *)r statusCode]!=200){dispatch_async(dispatch_get_main_queue(),^{checked=0;});return;}
         NSDictionary *j=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         if(![j isKindOfClass:NSDictionary.class] || ![j[@"build"] isKindOfClass:NSNumber.class] || ![j[@"version"] isKindOfClass:NSString.class] || ![j[@"version"] length]){
@@ -413,7 +413,7 @@ static UIView *utPortrait;
 static CFTimeInterval utCaptured;
 static void UT8CaptureAvatar(UIViewController *feed) {
     utPortrait=nil;
-    if(UIAccessibilityIsReduceMotionEnabled() || feed.presentedViewController)return;
+    if(CLDPerfMode() || UIAccessibilityIsReduceMotionEnabled() || feed.presentedViewController)return;
     UIView *source=UT8Find(feed.viewIfLoaded,@[@"AWEPlayInteractionUserAvatarView"],22);
     UIView *avatar=CLDSafeKV(source,@"userAvatarView");
     if(![avatar isKindOfClass:UIView.class])avatar=source;
@@ -431,7 +431,7 @@ static void UT8CaptureAvatar(UIViewController *feed) {
 static char utAvatarShown;
 static void UT8Fly(UIViewController *profile){
     if(objc_getAssociatedObject(profile,&utAvatarShown))return;
-    if(UIAccessibilityIsReduceMotionEnabled())return;
+    if(CLDPerfMode() || UIAccessibilityIsReduceMotionEnabled())return;
     UIWindow *w=profile.viewIfLoaded.window;
     if(!w)return;
     UIView *target=CLDSafeKV(profile,@"transitionAvatarView");
@@ -514,7 +514,18 @@ static void UT8Fly(UIViewController *profile){
 %ctor {
     if(CLDModDisabled())return;
     %init;
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(![CLDSettings.shared boolForKey:@"feed.fastStart"] || NSProcessInfo.processInfo.lowPowerModeEnabled || UIApplication.sharedApplication.applicationState==UIApplicationStateBackground)return;
+            @try{
+                id manager=CLDSafeKV(NSClassFromString(@"TTKFeedInitFetchPrefetchManager"),@"shared");
+                SEL start=NSSelectorFromString(@"simpleInitFetch");
+                if([manager respondsToSelector:start] && [manager respondsToSelector:NSSelectorFromString(@"hasInitFetchPrefetch")] &&
+                    ![CLDSafeKV(manager,@"hasInitFetchPrefetch") boolValue])((void(*)(id,SEL))objc_msgSend)(manager,start);
+            }@catch(__unused NSException *exception){}
+        });
+    }];
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){
-        UTIntro();dispatch_after(dispatch_time(DISPATCH_TIME_NOW,6*NSEC_PER_SEC),dispatch_get_main_queue(),^{UTUpdates();});
+        UTIntro();UTUpdates();
     }];
 }

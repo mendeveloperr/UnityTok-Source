@@ -58,27 +58,19 @@ static void CLDCacheClear(void) {
     return self;
 }
 
-// 2.1.40 «Режим производительности» (perf.mode; owner: «мод вырубает тяжёлые анимации и всё, что сильно влияет на
-// производительность, при этом остаются лёгкие и красивые анимации»). While it is on, the heavy effects read as off, and
-// what the user chose for them stays stored (the menu shows it, and it is back as soon as the mode is off):
-// motion blur, motion cues, zero gravity, fake lags, Konata, the adaptive interface, the ambient glow, the flowing nicks
-// and their particles, the feed's scroll effects. The glass bar drops its bent rim and the bent lens (CLDM3Hook.x).
-static volatile int gPerf = -1;   // -1: not read since the last change
-// 2.1.48 (owner: «у некоторых ни одна функция из «Смифно» не работает … режим производительности не должен вырубать функции,
-// он должен оптимизировать их и уменьшать тяжёлые эффекты»): nothing reads as off any more. Each heavy module asks
-// -perfMode itself and runs lighter (motion blur weaker at 30 Hz, ambient read once a second, konatas and zero gravity
-// at 60 Hz, half the particles, the nick colour flow at 30 Hz).
+// Performance mode masks runtime effects, keeping the stored choices intact.
+static volatile int gPerf = -1;
 static BOOL CLDHeavyBool(NSString *k) {
-    return NO;
     static NSSet<NSString *> *keys;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         keys = [NSSet setWithArray:@[@"fun.motionBlur", @"fun.motionCues", @"fun.zeroG", @"fun.lags", @"feature.konata",
-                                     @"feature.adaptiveUI", @"video.backdrop"]];
+                                     @"feature.adaptiveUI", @"video.backdrop", @"particles.enabled", @"winter.snow",
+        @"settings.floatCards", @"settings.spinChips", @"settings.touchWave", @"avatar.spin", @"settings.expandCards", @"fun.proMotion"]];
     });
     return k && [keys containsObject:k];
 }
-static BOOL CLDHeavyInt(__unused NSString *k) { return NO; }
+static BOOL CLDHeavyInt(NSString *k) { return [k isEqual:@"like.anim"] || [k isEqual:@"typing.style"] || [k isEqual:@"feed.themeScroll"] || [k isEqual:@"particles.kind"]; }
 
 - (void)notifyChanged {
     gPerf = -1;
@@ -244,7 +236,7 @@ static BOOL CLDIsSettingKey(NSString *k) {
     static NSArray *prefixes, *skip;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        prefixes = @[@"cld.", @"app.", @"pip.", @"offline.", @"emoji.", @"links.", @"feature.", @"feed.", @"inbox.", @"stickers.", @"avatar.", @"font.", @"accent.", @"comments.", @"typing.", @"region.", @"videoMeta.", @"notices.", @"privacy.", @"flags.", @"sponsor.", @"chat.", @"video.", @"speed.", @"story.", @"vibe.",
+        prefixes = @[@"perf.", @"profile.", @"particles.", @"cld.", @"app.", @"pip.", @"offline.", @"emoji.", @"links.", @"feature.", @"feed.", @"inbox.", @"stickers.", @"avatar.", @"font.", @"accent.", @"comments.", @"typing.", @"region.", @"videoMeta.", @"notices.", @"privacy.", @"flags.", @"sponsor.", @"chat.", @"video.", @"speed.", @"story.", @"vibe.",
                      @"oled.", @"motionBlur.", @"streak.", @"fun.", @"appIcon.", @"covers.", @"konata.", @"theme.", @"tabbar.", @"menu.", @"settings."];
         // konata.sound / konata.image name files that live only on this device.
         skip = @[@"streak.journal", @"streak.lastCheck", @"streak.state", @"streak.sent", @"streak.consent", @"streak.known",

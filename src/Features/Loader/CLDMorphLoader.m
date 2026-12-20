@@ -2,6 +2,7 @@
 #import "CLDMorphLoader.h"
 
 #import "UnityTokMotion.h"
+#import "CLDSettings.h"
 
 @interface CLDMorphLoader () <UnityTokMotionTarget>
 @end
@@ -31,7 +32,7 @@
             [layers addObject:face];
         }
         _faces = layers;
-        for (NSString *event in @[UIApplicationDidBecomeActiveNotification,UIApplicationWillResignActiveNotification]) {
+        for (NSString *event in @[CLDSettingsDidChangeNotification,UIApplicationDidBecomeActiveNotification,UIApplicationWillResignActiveNotification]) {
             [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(utLoaderState:) name:event object:nil];
         }
         [self refreshColor];
@@ -90,7 +91,7 @@
         _faces[i].opacity=.84+.16*cos(phase*2*M_PI-i*2*M_PI/3);
 }
 - (void)utLoaderState:(NSNotification *)note {
-    BOOL active=_active && self.window && ![note.name isEqualToString:UIApplicationWillResignActiveNotification] &&
+    BOOL active=_active && !CLDPerfMode() && self.window && ![note.name isEqualToString:UIApplicationWillResignActiveNotification] &&
         UIApplication.sharedApplication.applicationState!=UIApplicationStateBackground;
     [UnityTokMotion observe:self active:active];
 }
