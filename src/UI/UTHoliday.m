@@ -2,6 +2,7 @@
 #import "CLDTheme.h"
 #import "CLDSettings.h"
 #import "CLDStreak.h"
+#import "UTAccount.h"
 #import "CLDVersion.h"
 #import "CLDSettingsViewController.h"
 #import "CLDLoc.h"
@@ -180,7 +181,7 @@ static void UTCheckHoliday(void) {
     BOOL surprise = event && [CLDSettings.shared boolForKey:@"winter.surprise"] && ![db boolForKey:@"ut.midnight.2027"];
     if (!surprise && [db boolForKey:UTWelcomeKey()]) return;
     if (!surprise) {
-        NSString *uid=CLDStreak.shared.currentAccountUID;
+        NSString *uid=UTAccount.shared.currentUID;
         if(!uid.length || [uid isEqualToString:@"local_account"])return;
     }
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {

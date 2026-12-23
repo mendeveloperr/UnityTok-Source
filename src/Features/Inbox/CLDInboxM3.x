@@ -231,7 +231,32 @@ static void CLDFitStoryNames(UIView *root) {
             UIViewController *vc = (UIViewController *)r;
             while (vc.parentViewController && ![vc.parentViewController isKindOfClass:UINavigationController.class] && ![vc.parentViewController isKindOfClass:UITabBarController.class]) vc = vc.parentViewController;
             if (vc) CLDPlaceFAB(vc);
-            if (vc.view.window) CLDFitStoryNames(vc.view);
+            if (vc.view.window) {
+                CLDFitStoryNames(vc.view);
+                NSMutableArray *queue=[vc.view.subviews mutableCopy];
+                for(NSUInteger i=0;i<queue.count && i<320;i++){
+                    UIView *node=queue[i];
+                    if(node.hidden || [node isKindOfClass:UICollectionViewCell.class])continue;
+                    NSString *name=NSStringFromClass(node.class);
+                    if([node isKindOfClass:UILabel.class]){
+                        UILabel *label=(UILabel *)node;
+                        static char original,last;
+                        NSString *previous=objc_getAssociatedObject(label,&last);
+                        if(previous && [label.text isEqual:previous])label.text=objc_getAssociatedObject(label,&original);
+                        if([label.text isEqual:@"Входящие"] || [label.text isEqual:@"Inbox"]){
+                            objc_setAssociatedObject(label,&original,label.text,OBJC_ASSOCIATION_COPY_NONATOMIC);
+                            NSString *custom=[CLDSettings.shared objectForKey:@"ut.inboxName"];
+                            if(custom.length){label.text=custom;label.adjustsFontSizeToFitWidth=YES;}
+                            objc_setAssociatedObject(label,&last,label.text,OBJC_ASSOCIATION_COPY_NONATOMIC);
+                        }
+                    }
+                    if(CLDInboxM3On() && CLDTheme.shared.design==CLDDesignTikTok && ([name containsString:@"SearchBar"] || [name containsString:@"SearchInput"]) && node.bounds.size.height<=64){
+                        node.layer.cornerRadius=node.bounds.size.height*.5;
+                        node.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.14];
+                    }
+                    if(queue.count<320)[queue addObjectsFromArray:node.subviews];
+                }
+            }
         }
     } @catch (__unused NSException *e) {}
 }

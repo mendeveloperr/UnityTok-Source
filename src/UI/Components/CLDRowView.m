@@ -87,7 +87,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
 - (CGRect)trackRect {
     CLDDesign d = CLDTheme.shared.design;
     // 2.1.24: Material 3's switch — a 52 × 32 track
-    if (d == CLDDesignMaterial) { CGRect b = self.bounds; return CGRectMake(CGRectGetMaxX(b) - 52, CGRectGetMidY(b) - 16, 52, 32); }
+    if ((d == CLDDesignMaterial || d == CLDDesignTikTok)) { CGRect b = self.bounds; return CGRectMake(CGRectGetMaxX(b) - 52, CGRectGetMidY(b) - 16, 52, 32); }
     CGSize s = d == CLDDesignGlass ? CGSizeMake(46, 28) : CGSizeMake(42, 24);
     CGRect b = self.bounds;
     return CGRectMake(CGRectGetMaxX(b) - s.width + 4, CGRectGetMidY(b) - s.height / 2, s.width, s.height);
@@ -95,7 +95,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
 - (CGRect)knobRectOn:(BOOL)on {
     CLDDesign d = CLDTheme.shared.design;
     CGRect t = [self trackRect];
-    if (d == CLDDesignMaterial) {   // thumb 16 off, 24 on, 28 under the finger; its middle 16 pt in from the track's end
+    if ((d == CLDDesignMaterial || d == CLDDesignTikTok)) {   // thumb 16 off, 24 on, 28 under the finger; its middle 16 pt in from the track's end
         CGFloat sz = _pressed ? 28 : on ? 24 : 16, cx = on ? CGRectGetMaxX(t) - 16 : CGRectGetMinX(t) + 16;
         return CGRectMake(cx - sz / 2, CGRectGetMidY(t) - sz / 2, sz, sz);
     }
@@ -140,14 +140,14 @@ UIImage *UTInfoGlyph(CGFloat side) {
     _check.hidden = YES;
     _track.hidden = NO;
     _knob.hidden = NO;
-    _m3Check.hidden = d != CLDDesignMaterial;
+    _m3Check.hidden = (d != CLDDesignMaterial && d != CLDDesignTikTok);
     _builtFor = d;
     CGRect tr = [self trackRect];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _track.frame = self.bounds;
     _track.path = [UIBezierPath bezierPathWithRoundedRect:tr cornerRadius:tr.size.height / 2].CGPath;
-    if (d == CLDDesignMaterial) {
+    if ((d == CLDDesignMaterial || d == CLDDesignTikTok)) {
         [self m3Track];
         [self m3Knob];
         _knob.layer.shadowOpacity = 0;
@@ -207,7 +207,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
     [CATransaction setAnimationDuration:d == CLDDesignGlass ? 0.3 : 0.22];
     [self paintTrackOnly];
     [CATransaction commit];
-    if (d == CLDDesignMaterial) {   // the thumb grows as it travels, the check fades in with it
+    if ((d == CLDDesignMaterial || d == CLDDesignTikTok)) {   // the thumb grows as it travels, the check fades in with it
         [UIView animateWithDuration:UTTime(0.35) delay:0 usingSpringWithDamping:UTDrag(0.72) initialSpringVelocity:0.5
                             options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                          animations:^{ [self paintKnobOnly]; } completion:nil];
@@ -222,7 +222,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
 }
 - (void)paintTrackOnly {
     CLDTheme *t = CLDTheme.shared;
-    if (t.design == CLDDesignMaterial) [self m3Track];
+    if ((t.design == CLDDesignMaterial || t.design == CLDDesignTikTok)) [self m3Track];
     else if (t.design == CLDDesignGlass) {
         _track.fillColor = (self.on ? [t.accentBright colorWithAlphaComponent:0.95] : [UIColor colorWithWhite:1 alpha:0.16]).CGColor;
     } else {
@@ -238,7 +238,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
     _knob.center = CGPointMake(CGRectGetMidX(kr), CGRectGetMidY(kr));
     _knob.layer.cornerRadius = kr.size.height / 2;
     [self layoutWinterHat];
-    if (t.design == CLDDesignMaterial) [self m3Knob];
+    if ((t.design == CLDDesignMaterial || t.design == CLDDesignTikTok)) [self m3Knob];
     else if (t.design == CLDDesignNothing) _knob.backgroundColor = self.on ? t.bg : [t.textPrimary colorWithAlphaComponent:0.85];
     else _knob.backgroundColor = [UIColor colorWithWhite:1 alpha:_pressed ? 0.72 : 0.97];
     _knobRim.frame = _knob.bounds;
@@ -251,7 +251,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
     _pressed = p;
     CLDDesign d = CLDTheme.shared.design;
     if (NO /* 2.1.31: Reduce Motion does not change the mod (owner) */) return;
-    if (d == CLDDesignMaterial) {
+    if ((d == CLDDesignMaterial || d == CLDDesignTikTok)) {
         [UIView animateWithDuration:UTTime(0.25) delay:0 usingSpringWithDamping:UTDrag(0.7) initialSpringVelocity:0.4
                             options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                          animations:^{ [self paintKnobOnly]; } completion:nil];
@@ -408,7 +408,7 @@ static UIColor *CLDMixColor(UIColor *a, UIColor *b, CGFloat t) {
 - (void)cldEnsureInfo {
     if (_info) return;
     _info = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_info setImage:UTInfoGlyph(CLDTheme.shared.design == CLDDesignMaterial ? 20 : 16) forState:UIControlStateNormal];
+    [_info setImage:UTInfoGlyph((CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok) ? 20 : 16) forState:UIControlStateNormal];
     _info.accessibilityLabel = _detail.length ? _detail : _subtitle.text;
     [_info addTarget:self action:@selector(infoTapped) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:_info];
@@ -438,7 +438,7 @@ static UIColor *CLDMixColor(UIColor *a, UIColor *b, CGFloat t) {
     // 2.1.24: what the function does, in the same window as the badges' (the reference's (i))
     [CLDInfoCard showWithIcon:nil tint:nil title:_title.text body:_detail.length ? _detail : _subtitle.text details:@[]];
 }
-static BOOL CLDM3(void) { return CLDTheme.shared.design == CLDDesignMaterial; }
+static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok); }
 // ON + a subtitle: the subtitle folds into ⓘ. Material 3 (2.1.24): a switch's words always live behind its (i).
 - (BOOL)folded { return _info && _toggle && (_toggle.isOn || CLDM3()); }   // only a switch's words fold into its (i)
 - (void)setTileFill:(UIColor *)f { _tileFill = f; [self setNeedsLayout]; }
@@ -593,7 +593,7 @@ static BOOL CLDM3(void) { return CLDTheme.shared.design == CLDDesignMaterial; }
     if (!_tile.hidden) { [self holdTile:YES]; return; }
     [UIView animateWithDuration:d == CLDDesignNothing ? 0.08 : 0.12 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{
         self->_highlight.alpha = 1;
-        if (!reduce && d != CLDDesignMaterial) self.transform = CGAffineTransformMakeScale(d == CLDDesignGlass ? 0.975 : 0.985, d == CLDDesignGlass ? 0.975 : 0.985);
+        if (!reduce && (d != CLDDesignMaterial && d != CLDDesignTikTok)) self.transform = CGAffineTransformMakeScale(d == CLDDesignGlass ? 0.975 : 0.985, d == CLDDesignGlass ? 0.975 : 0.985);
     } completion:nil];
 }
 - (void)touchUp {
@@ -618,7 +618,7 @@ static BOOL CLDM3(void) { return CLDTheme.shared.design == CLDDesignMaterial; }
     _icon.tintColor = CLDMixColor(t.surface, t.textPrimary, 0.78);
     _highlight.backgroundColor = t.design == CLDDesignNothing ? [t.textPrimary colorWithAlphaComponent:0.06]
                                : [UIColor colorWithWhite:1 alpha:t.design == CLDDesignGlass ? 0.10 : 0.06];
-    _highlight.layer.cornerRadius = t.design == CLDDesignMaterial ? 0 : 12;
+    _highlight.layer.cornerRadius = (t.design == CLDDesignMaterial || t.design == CLDDesignTikTok) ? 0 : 12;
     _highlight.layer.cornerCurve = kCACornerCurveContinuous;
     _title.font = [t bodyFontOfSize:15 weight:UIFontWeightSemibold];
     _title.textColor = t.textPrimary;
@@ -629,7 +629,7 @@ static BOOL CLDM3(void) { return CLDTheme.shared.design == CLDDesignMaterial; }
     [_toggle setNeedsLayout];
     _info.tintColor = [CLDMixColor(t.textMuted, t.accentBright, 0.12) colorWithAlphaComponent:0.9];
     _chevron.tintColor = t.textMuted;
-    _separator.backgroundColor = t.design == CLDDesignMaterial ? [UIColor colorWithWhite:1 alpha:0.06] : t.hairline;
+    _separator.backgroundColor = (t.design == CLDDesignMaterial || t.design == CLDDesignTikTok) ? [UIColor colorWithWhite:1 alpha:0.06] : t.hairline;
     _title.font = t.design == CLDDesignNothing ? [t bodyFontOfSize:15 weight:UIFontWeightMedium] : _title.font;
     if (m3) {   // the reference's list type: 16 for the name, 14 for the words under it; a round, quiet (i)
         _title.font = [t bodyFontOfSize:16 weight:UIFontWeightRegular];

@@ -118,7 +118,7 @@ static UIButton *CLDPrimaryButton(NSString *title) {
     [b setTitleColor:t.controlOnFg forState:UIControlStateNormal];
     b.titleLabel.font = [t bodyFontOfSize:16 weight:UIFontWeightSemibold];
     b.backgroundColor = t.controlOn;
-    b.layer.cornerRadius = t.design == CLDDesignNothing ? 12 : t.design == CLDDesignGlass ? 26 : 16;
+    b.layer.cornerRadius = t.design == CLDDesignNothing ? 12 : t.design == CLDDesignTikTok ? 25 : t.design == CLDDesignGlass ? 26 : 16;
     b.layer.cornerCurve = kCACornerCurveContinuous;
     [b.heightAnchor constraintEqualToConstant:52].active = YES;
     return b;
@@ -330,7 +330,7 @@ BOOL (^CLDSheetInlineOptions)(UIViewController *, NSString *, NSArray<NSString *
     [_dim addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dimTapped)]];
     [v addSubview:_dim];
 
-    _card = [[CLDSurfaceView alloc] initWithRadius:t.design == CLDDesignNothing ? 20 : t.design == CLDDesignGlass ? 34 : 30];
+    _card = [[CLDSurfaceView alloc] initWithRadius:t.design == CLDDesignNothing ? 20 : t.design == CLDDesignTikTok ? 38 : t.design == CLDDesignGlass ? 34 : 30];
     _card.elevated = YES;
     _card.translatesAutoresizingMaskIntoConstraints = NO;
     _card.accessibilityViewIsModal = YES;
@@ -345,7 +345,7 @@ BOOL (^CLDSheetInlineOptions)(UIViewController *, NSString *, NSArray<NSString *
 
     UILabel *title = [UILabel new];
     title.text = _titleText;
-    title.font = [t displayFontOfSize:t.design == CLDDesignNothing ? 16 : 19 weight:UIFontWeightSemibold];
+    title.font = [t displayFontOfSize:t.design == CLDDesignTikTok ? 23 : t.design == CLDDesignNothing ? 16 : 19 weight:UIFontWeightSemibold];
     if (t.design == CLDDesignNothing) title.text = _titleText.uppercaseString;   // Nothing: system-label caps
     title.textColor = t.textPrimary;
     title.numberOfLines = 2;

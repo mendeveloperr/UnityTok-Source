@@ -137,17 +137,66 @@ static void UT119Skip(UIView *view){
     }
     for(UIView *child in view.subviews.copy)UT119Skip(child);
 }
-%group UT119Journey
+static void UTJourneyStep(UIViewController *vc){
+    __weak UIViewController *weak=vc;
+    dispatch_async(dispatch_get_main_queue(),^{
+        UIViewController *page=weak;
+        if(!page.viewIfLoaded.window||page.presentedViewController)return;
+        [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"ut.journeyOffer"];
+        SEL skip=NSSelectorFromString(@"handleInterestSkip");
+        if([page respondsToSelector:skip]){((void(*)(id,SEL))[page methodForSelector:skip])(page,skip);}
+        else UT119Skip(page.view);
+    });
+}
+%group UTJourney0
 %hook AWENewUserJourneyInterestChooseViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    UIView *page=((UIViewController *)self).view;
-    dispatch_async(dispatch_get_main_queue(),^{if(page.window)UT119Skip(page);});
+    UTJourneyStep((UIViewController *)self);
 }
 %end
 %end
 %ctor {
     if(!CLDModDisabled() && NSClassFromString(@"AWENewUserJourneyInterestChooseViewController")){
-        %init(UT119Journey);
+        %init(UTJourney0);
+    }
+}
+%group UTJourney1
+%hook AWENewUserJourneyInterestListViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    UTJourneyStep((UIViewController *)self);
+}
+%end
+%end
+%ctor {
+    if(!CLDModDisabled() && NSClassFromString(@"AWENewUserJourneyInterestListViewController")){
+        %init(UTJourney1);
+    }
+}
+%group UTJourney2
+%hook AWENewUserJourneyInterestSubTagViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    UTJourneyStep((UIViewController *)self);
+}
+%end
+%end
+%ctor {
+    if(!CLDModDisabled() && NSClassFromString(@"AWENewUserJourneyInterestSubTagViewController")){
+        %init(UTJourney2);
+    }
+}
+%group UTJourney3
+%hook AWENewUserJourneyCMPInterestViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    UTJourneyStep((UIViewController *)self);
+}
+%end
+%end
+%ctor {
+    if(!CLDModDisabled() && NSClassFromString(@"AWENewUserJourneyCMPInterestViewController")){
+        %init(UTJourney3);
     }
 }

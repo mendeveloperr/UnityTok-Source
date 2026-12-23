@@ -82,8 +82,17 @@ static void CLDApplySide(id comp, UIView *header) {
             objc_setAssociatedObject(header,&decorKey,decor,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         decor.hidden=NO;
-        decor.fillColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.13].CGColor;
-        decor.path=[CLDShapes sparkPathInRect:CGRectMake(header.bounds.size.width-120,8,112,112) lobes:8 amplitude:.16].CGPath;
+        NSString *prefix=[NSString stringWithFormat:@"ut.decor.%ld.",CLDTheme.shared.winter?9L:(long)CLDTheme.shared.design];
+        NSInteger form=[CLDSettings.shared integerForKey:[prefix stringByAppendingString:@"shape"]];
+        NSInteger scale=[CLDSettings.shared integerForKey:[prefix stringByAppendingString:@"size"]];
+        NSInteger hue=[CLDSettings.shared integerForKey:[prefix stringByAppendingString:@"tint"]];
+        UIColor *ink=hue==1?UIColor.systemMintColor:hue==2?UIColor.systemPurpleColor:hue==3?UIColor.systemOrangeColor:CLDTheme.shared.accentBright;
+        decor.fillColor=[ink colorWithAlphaComponent:.13].CGColor;
+        CGFloat side=scale==1?78:scale==2?148:112;
+        CGRect rect=CGRectMake(header.bounds.size.width-side-6,8,side,side);
+        UIBezierPath *path=form==2?[UIBezierPath bezierPathWithOvalInRect:rect]:[CLDShapes sparkPathInRect:rect lobes:form==1?5:8 amplitude:form==1?.26:.14];
+        [path appendPath:[CLDShapes sparkPathInRect:CGRectMake(6,MAX(0,header.bounds.size.height-side*.6),side*.55,side*.55) lobes:7 amplitude:.14]];
+        decor.path=path.CGPath;
     }else decor.hidden=YES;
     NSInteger want = CLDLookOn() ? CLDAvatarSide() : 0;
     UIView *side = CLDSafeKV(comp, @"sideView"), *main = CLDSafeKV(comp, @"mainView");

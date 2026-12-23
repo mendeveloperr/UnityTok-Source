@@ -584,7 +584,12 @@ static void CLDLayoutChips(UIView *bar) {
         UIColor *bg = on ? (chosenLook.fg ? chosenLook.bg : [acc colorWithAlphaComponent:0.2]) : (plainLook.fg ? plainLook.bg : [UIColor colorWithWhite:0.5 alpha:0.12]);
         [c setTitleColor:fg forState:UIControlStateNormal];
         c.backgroundColor = bg;
-        c.layer.cornerRadius = radius > 0 ? radius : h / 2;
+        BOOL expressive=CLDTheme.shared.design==CLDDesignTikTok && ![[CLDSettings.shared objectForKey:@"inbox.m3"] isEqual:@NO];
+        if(expressive){
+            c.backgroundColor=[acc colorWithAlphaComponent:on?.36:.12];
+            [c setTitleColor:on?acc:UIColor.labelColor forState:UIControlStateNormal];
+        }
+        c.layer.cornerRadius = expressive?(on?h/2:10):(radius > 0 ? radius : h / 2);
         CGFloat w = MIN(180, ceil([c sizeThatFits:CGSizeMake(400, h)].width));
         [widths addObject:@(w)];
         room += w + gap;

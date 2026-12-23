@@ -312,6 +312,7 @@ static BOOL CLDAppearanceLight(void) {
 - (UIFont *)displayFontOfSize:(CGFloat)size weight:(UIFontWeight)weight {
     UIFont *mod = CLDModFont(size, weight);   // the global font wins everywhere in the mod
     if (mod) return mod;
+    if(CLDDesignNow()==CLDDesignTikTok)weight=MAX(weight,UIFontWeightBold);
     UIFont *base = [UIFont systemFontOfSize:size weight:weight];
     // Nothing UI: the mono grotesk of its system texts; Liquid Glass: SF Pro, as iOS 26 itself.
     if (CLDDesignNow() == CLDDesignNothing) return [UIFont monospacedSystemFontOfSize:size weight:MIN(weight, UIFontWeightSemibold)];
@@ -321,7 +322,12 @@ static BOOL CLDAppearanceLight(void) {
 }
 
 - (UIFont *)bodyFontOfSize:(CGFloat)size weight:(UIFontWeight)weight {
-    return CLDModFont(size, weight) ?: [UIFont systemFontOfSize:size weight:weight];
+    UIFont *font=CLDModFont(size,weight);
+    if(font)return font;
+    UIFont *base=[UIFont systemFontOfSize:size weight:weight];
+    if(CLDDesignNow()!=CLDDesignTikTok)return base;
+    UIFontDescriptor *desc=[base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
+    return desc?[UIFont fontWithDescriptor:desc size:size]:base;
 }
 
 #pragma mark - Hex

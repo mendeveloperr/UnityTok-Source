@@ -21,6 +21,7 @@
 #include <unistd.h>
 #import "UTAccount.h"
 #import "CLDVersion.h"
+#import "CLDMorphLoader.h"
 #import "CLDRegionHook.h"
 #import "CLDStreak.h"
 #import "CLDRuntimeScanner.h"
@@ -1202,7 +1203,7 @@ static AVAudioPlayer *gMeow;
     CLDTheme *t = CLDTheme.shared;
     // 2.1.24 (owner: «меню как у эталона 1:1»): Material 3 lists as the reference draws them — no card under them; every
     // row is a tile of its own, 2 pt apart, the list's ends with corners of 16 and the inner ones of 4.
-    BOOL m3 = t.design == CLDDesignMaterial;
+    BOOL m3 = (t.design == CLDDesignMaterial || t.design == CLDDesignTikTok);
     CLDSurfaceView *card = [[CLDSurfaceView alloc] initWithRadius:m3 ? 16 : t.groupRadius];
     card.elevated = !m3;
     card.light = YES;   // 2.1.9: the menu's sections — Liquid Glass without a backdrop (see CLDSurfaceView)
@@ -1636,18 +1637,47 @@ static AVAudioPlayer *gMeow;
     return grid;
 }
 
+- (CLDRowView *)utLoaderSample {
+    UIView *box=[[UIView alloc]initWithFrame:CGRectMake(0,0,280,78)];
+    CLDMorphLoader *sample=[[CLDMorphLoader alloc]initWithFrame:CGRectMake(109,8,62,62)];
+    sample.autoresizingMask=UIViewAutoresizingFlexibleLeftMargin|UIViewAutoresizingFlexibleRightMargin;
+    [box addSubview:sample];[sample startAnimating];
+    return [self previewRow:box height:78];
+}
 - (void)addTiles {
     BOOL ping=[CLDSettings.shared boolForKey:@"ut.ping"];
     if(self.utGridEnabled || ping){
-        UILabel *hero=[UILabel new];
-        hero.numberOfLines=0;hero.textAlignment=NSTextAlignmentCenter;
-        hero.font=[UIFont systemFontOfSize:18 weight:UIFontWeightBold];
-        hero.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.22];
-        hero.textColor=CLDTheme.shared.textPrimary;hero.layer.cornerRadius=28;hero.clipsToBounds=YES;
-        NSString *base=self.utGridEnabled?[NSString stringWithFormat:@"UnityTok  %@\n",CLDVersionString()]:@"";
-        hero.text=[base stringByAppendingString:@"Проверка…"];
-        [hero.heightAnchor constraintEqualToConstant:self.utGridEnabled?108:52].active=YES;
-        [self.stack addArrangedSubview:hero];
+        UIView *cover=[UIView new];
+        CLDTheme *theme=CLDTheme.shared;
+        UIColor *ink=theme.accentBright;
+        cover.backgroundColor=[ink colorWithAlphaComponent:.24];
+        cover.layer.cornerRadius=self.utGridEnabled?32:22;
+        cover.layer.cornerCurve=kCACornerCurveContinuous;cover.clipsToBounds=YES;
+        [cover.heightAnchor constraintEqualToConstant:self.utGridEnabled?158:52].active=YES;
+        [self.stack addArrangedSubview:cover];
+        NSString *base=@"";
+        UILabel *hero=[UILabel new];hero.text=@"Проверка…";
+        hero.font=[theme bodyFontOfSize:13 weight:UIFontWeightSemibold];hero.textColor=theme.textPrimary;
+        hero.adjustsFontSizeToFitWidth=YES;hero.minimumScaleFactor=.7;
+        hero.translatesAutoresizingMaskIntoConstraints=NO;[cover addSubview:hero];
+        [NSLayoutConstraint activateConstraints:@[[hero.leadingAnchor constraintEqualToAnchor:cover.leadingAnchor constant:20],[hero.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor constant:-12],[hero.bottomAnchor constraintEqualToAnchor:cover.bottomAnchor constant:-16]]];
+        if(self.utGridEnabled){
+            UILabel *title=[UILabel new];title.frame=CGRectMake(19,15,184,46);
+            title.font=[theme displayFontOfSize:34 weight:UIFontWeightHeavy];title.text=@"UnityTok";title.textColor=theme.textPrimary;
+            [cover addSubview:title];
+            UIImageView *logo=[[UIImageView alloc]initWithImage:CLDAccentLogo([UIImage imageNamed:@"cld_logo"])];
+            logo.translatesAutoresizingMaskIntoConstraints=NO;logo.contentMode=UIViewContentModeScaleAspectFit;
+            [cover addSubview:logo];
+            [NSLayoutConstraint activateConstraints:@[[logo.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor constant:-12],[logo.topAnchor constraintEqualToAnchor:cover.topAnchor constant:10],[logo.widthAnchor constraintEqualToAnchor:cover.widthAnchor multiplier:.28],[logo.heightAnchor constraintEqualToConstant:94]]];
+            NSArray *parts=[CLDVersionString() componentsSeparatedByString:@" "];
+            CGFloat x=19;
+            for(NSString *word in @[parts.firstObject,parts.count>1?[CLDVersionString() substringFromIndex:[parts.firstObject length]+1]:@"release"]){
+                UILabel *chip=[UILabel new];chip.text=word;chip.textAlignment=NSTextAlignmentCenter;
+                chip.backgroundColor=[theme.bg colorWithAlphaComponent:.52];chip.textColor=ink;
+                chip.layer.cornerRadius=14;chip.clipsToBounds=YES;chip.font=[theme bodyFontOfSize:14 weight:UIFontWeightBold];
+                [chip sizeToFit];chip.frame=CGRectMake(x,72,chip.bounds.size.width+24,28);x=CGRectGetMaxX(chip.frame)+6;[cover addSubview:chip];
+            }
+        }
         __weak UILabel *weakHero=hero;
         CFTimeInterval start=CACurrentMediaTime();
         NSURLRequest *request=[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://unitystore-118.nity-ok.workers.dev/latest"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:6];
@@ -2293,7 +2323,7 @@ static UIColor *CLDHexColor(NSString *h) {
     l.text = text.uppercaseString;
     l.font = [t bodyFontOfSize:12 weight:UIFontWeightBold];
     l.textColor = [t.accentBright colorWithAlphaComponent:0.85];
-    if (t.design == CLDDesignMaterial) {   // 2.1.24: the reference's titleSmall — as written, the accent lightened
+    if ((t.design == CLDDesignMaterial || t.design == CLDDesignTikTok)) {   // 2.1.24: the reference's titleSmall — as written, the accent lightened
         l.text = text;
         l.font = [t bodyFontOfSize:14 weight:UIFontWeightMedium];
         CGFloat r = 0, g = 0, b = 0, a = 1, k = 0.45;
@@ -2330,7 +2360,7 @@ static UIColor *CLDHexColor(NSString *h) {
     pg.uiSnapshot = self.uiSnapshot;
     pg.contextAweme = self.contextAweme;
     UINavigationController *nav = self.navigationController;
-    BOOL expand = UTFeel()!=2 && source.window && CLDTheme.shared.design == CLDDesignMaterial &&
+    BOOL expand = UTFeel()!=2 && source.window && (CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok) &&
         [CLDSettings.shared boolForKey:@"settings.expandCards"] && !UIAccessibilityIsReduceMotionEnabled();
     if (!expand) { [nav pushViewController:pg animated:UTFeel()!=2]; return; }
     CGRect start = [source convertRect:source.bounds toView:nav.view];
@@ -2395,7 +2425,7 @@ static UIColor *CLDHexColor(NSString *h) {
                 if (!gFnOpen) gFnOpen = [NSMutableSet set];
                 [gFnOpen addObject:moreKey];
                 [[UISelectionFeedbackGenerator new] selectionChanged];
-                if ([rest.lastObject respondsToSelector:@selector(setTileBottom:)] && CLDTheme.shared.design == CLDDesignMaterial) rest.lastObject.tileBottom = 16;
+                if ([rest.lastObject respondsToSelector:@selector(setTileBottom:)] && (CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok)) rest.lastObject.tileBottom = 16;
                 [UIView animateWithDuration:UTTime(0.3) delay:0 usingSpringWithDamping:UTDrag(0.9) initialSpringVelocity:0 options:0 animations:^{
                     wm.hidden = YES;
                     for (CLDRowView *r in rest) { r.hidden = NO; r.alpha = 1; }
@@ -2531,7 +2561,7 @@ static UIColor *CLDHexColor(NSString *h) {
         if (name.length) {
             UIView *label = [self groupLabel:name];
             [self.stack addArrangedSubview:label];
-            if (CLDTheme.shared.design == CLDDesignMaterial) [self.stack setCustomSpacing:8 afterView:label];
+            if ((CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok)) [self.stack setCustomSpacing:8 afterView:label];
         }
         [self.stack addArrangedSubview:[self cardWithRows:[chunk copy]]];
         [chunk removeAllObjects];
@@ -2970,7 +3000,10 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     [self addSection:CLDL(@"Профиль") rows:@[
         [self groupRow:CLDL(@"Вид профиля")],
         [self toggleRow:@"person.crop.square" title:@"Новый вид профиля Material 3" subtitle:@"Рекомендуем Material 3 Expressive" key:@"ut.profile"],
-        [self toggleRow:@"sparkles" title:@"Фигуры на фоне профиля" subtitle:@"Во всех темах" key:@"ut.profileShapes"],
+        [self fn:[self toggleRow:@"sparkles" title:@"Фигуры на фоне профиля" subtitle:@"Отдельный выбор для каждой темы" key:@"ut.profileShapes"] key:@"ut.profileShapes" options:@[
+            [self choiceRow:@"sparkles" title:@"Форма" key:[NSString stringWithFormat:@"ut.decor.%ld.shape",CLDTheme.shared.winter?9L:(long)CLDTheme.shared.design] labels:@[@"Цветок",@"Звезда",@"Круг"]],
+            [self choiceRow:@"sparkles" title:@"Размер" key:[NSString stringWithFormat:@"ut.decor.%ld.size",CLDTheme.shared.winter?9L:(long)CLDTheme.shared.design] labels:@[@"Средний",@"Малый",@"Большой"]],
+            [self choiceRow:@"sparkles" title:@"Цвет" key:[NSString stringWithFormat:@"ut.decor.%ld.tint",CLDTheme.shared.winter?9L:(long)CLDTheme.shared.design] labels:@[@"Акцент",@"Мята",@"Сирень",@"Персик"]] ]],
         [self toggleRow:@"person.2" title:@"Быстрая смена аккаунта" subtitle:@"удерживай вкладку «Профиль»" key:@"profile.quickSwitch"],
         // 2.1.10 (owner, photo 2): plates under the counters and the bio, capsule buttons, the avatar's side.
         [self fn:[self toggleRow:@"paintpalette" title:@"Градиент ника" subtitle:@"перелив имени и @username" key:@"profile.gradient"] key:@"profile.gradient" options:@[
@@ -3523,6 +3556,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         ]],
             [self toggleRow:@"cube" title:CLDL(@"Анимация загрузки")
                  subtitle:CLDL(@"логотип UnityTok с вращающейся дугой") key:@"loader.unitytok"],
+        [self utLoaderSample],
         [self choiceRow:@"circle.dashed" title:@"Индикатор" key:@"loader.style" labels:@[@"Кольцо",@"Волна",@"Фигура"]],
         pro, dots,
     ]];
@@ -3605,7 +3639,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         UIView *pins = [self pinnedArea];
         if (pins) [self.stack insertArrangedSubview:pins atIndex:0];
     }
-    if (self.page && !self.utFunction && CLDTheme.shared.design != CLDDesignMaterial) [self.stack addArrangedSubview:[self doneButton]];   // M3: the round back button
+    if (self.page && !self.utFunction && (CLDTheme.shared.design != CLDDesignMaterial && CLDTheme.shared.design != CLDDesignTikTok)) [self.stack addArrangedSubview:[self doneButton]];   // M3: the round back button
     if (!self.utFunction && !CLDFold(self.search.text ?: @"").length) [self.stack addArrangedSubview:[self signatureFooter]];
     [self applySearch];   // a rebuild while searching keeps the filter
 }
@@ -3751,7 +3785,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
 - (void)applySearch {
     NSString *q = CLDFold(self.search.text ?: @"");
     NSArray<NSString *> *words = [q componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-    BOOL m3 = CLDTheme.shared.design == CLDDesignMaterial;
+    BOOL m3 = (CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok);
     __block BOOL sectionHit = NO;
     __block NSUInteger found = 0;
     [UIView performWithoutAnimation:^{
@@ -3917,7 +3951,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     CALayer *backdrop = self.designBackdrop;
     CGRect bounds = self.view.bounds;
     if (!backdrop || CGRectIsEmpty(bounds)) return;
-    BOOL material = CLDTheme.shared.design == CLDDesignMaterial;
+    BOOL material = (CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok);
     BOOL music = CLDTheme.shared.design==CLDDesignTikTok;
     UIColor *ink = (material||music) ? CLDTheme.shared.accentBright : CLDTheme.shared.textPrimary;
     BOOL md=material||music||CLDTheme.shared.winter;
@@ -4108,7 +4142,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     self.search.tintColor = t.accentBright;
     self.search.keyboardAppearance = t.nothingLight ? UIKeyboardAppearanceLight : UIKeyboardAppearanceDark;
     self.search.tintColor = t.design == CLDDesignNothing ? t.textPrimary : t.accentBright;
-    self.search.layer.borderWidth = t.design == CLDDesignMaterial ? 0 : 1;
+    self.search.layer.borderWidth = (t.design == CLDDesignMaterial || t.design == CLDDesignTikTok) ? 0 : 1;
     self.search.layer.borderColor = t.hairline.CGColor;
     self.search.font = [t bodyFontOfSize:16 weight:UIFontWeightRegular];
     // 2.1.19 (owner: «в настройках мода в поиске убери кнопку «найти»»): a plain pill, the search runs as you type.

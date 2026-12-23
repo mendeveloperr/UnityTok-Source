@@ -4,6 +4,7 @@
 #import "CLDTheme.h"
 #import "CLDSafeKV.h"
 #import "CLDSettings.h"
+extern void UT119OfferLogin(UIViewController *host);
 extern id UTVisibleEngine(UIWindow *window);
 extern void CLDOpenTikTokURL(NSURL *);
 extern BOOL CLDModDisabled(void);
@@ -125,9 +126,15 @@ static void UTSimple(UIView *root){
     if(!utSimpleViews)utSimpleViews=[NSMapTable weakToStrongObjectsMapTable];
     if(!utPlates)utPlates=[NSMapTable weakToWeakObjectsMapTable];
     NSMutableArray *q=[root.subviews mutableCopy];
+    if(root.window && (utDim||express)){
+        for(UIView *s in root.window.subviews)if(s!=root && ![root isDescendantOfView:s] && [NSStringFromClass(s.class) containsString:@"TabBar"])[q addObject:s];
+        for(UIView *parent=root.superview;parent;parent=parent.superview){
+            for(UIView *s in parent.subviews)if([NSStringFromClass(s.class) containsString:@"TabBar"] && ![q containsObject:s])[q addObject:s];
+        }
+    }
     for(NSUInteger i=0;i<q.count && i<900;i++){
         UIView *v=q[i];NSString *name=NSStringFromClass(v.class);
-        if(v.hidden || v.alpha<.01 || v==utEye)continue;
+        if(v.hidden || v.alpha<.01 || v==utEye || !v.window)continue;
         BOOL right=[name containsString:@"FeedRightInteraction"]||[name containsString:@"PlayInteractionRight"];
         BOOL desc=[name containsString:@"PlayInteractionDescription"];
         BOOL top=[name containsString:@"SearchButton"]||[name containsString:@"LiveButton"];
@@ -141,7 +148,8 @@ static void UTSimple(UIView *root){
             plate.hidden=NO;plate.frame=v.bounds;plate.layer.cornerRadius=top?v.bounds.size.height/2:20;
             plate.backgroundColor=[UIColor colorWithWhite:.06 alpha:.48];
         }
-        BOOL fade=utDim&&(right||top||[v isKindOfClass:UIButton.class]);
+        BOOL fade=utDim&&(right||top||[v isKindOfClass:UIControl.class]||[name containsString:@"TabBar"]||[name containsString:@"InteractionButton"]);
+        if([utSimpleViews objectForKey:v])continue;
         if(fade)for(UIView *a=v.superview;a && a!=root;a=a.superview)if([utSimpleViews objectForKey:a]){fade=NO;break;}
         if(hide||fade){[utSimpleViews setObject:@(v.alpha) forKey:v];v.alpha=hide?0:v.alpha*.3;}
         if(!hide && q.count<900)[q addObjectsFromArray:v.subviews];
@@ -512,6 +520,10 @@ static void UT8Fly(UIViewController *profile){
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     utFeedHost=(UIViewController *)self;
+    if([NSUserDefaults.standardUserDefaults boolForKey:@"ut.journeyOffer"]){
+        __weak UIViewController *weakPage=utFeedHost;
+        for(int delay=1;delay<=6;delay+=2)dispatch_after(dispatch_time(DISPATCH_TIME_NOW,delay*NSEC_PER_SEC),dispatch_get_main_queue(),^{UT119OfferLogin(weakPage);});
+    }
     UT8Series *state=objc_getAssociatedObject(self,&utSeriesKey);
     if(!state){
         state=[UT8Series new];state.host=(UIViewController *)self;

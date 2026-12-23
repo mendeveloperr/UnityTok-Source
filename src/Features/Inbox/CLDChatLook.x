@@ -13,7 +13,7 @@
 #import "CLDLogger.h"
 #import "CLDGlassPlate.h"
 
-static BOOL CLDChatLookOn(void) { return YES; }
+static BOOL CLDChatLookOn(void) { return ![[CLDSettings.shared objectForKey:@"inbox.m3"] isEqual:@NO]; }
 static const void *kSavedKey = &kSavedKey;
 static const void *kMaskKey = &kMaskKey;   // our corner mask of a header button
 static const CGFloat kHeadPlate = 38;      // 2.1.48: the header buttons' plates, a little under TikTok's 44-46 pt buttons
@@ -144,7 +144,8 @@ static void CLDChatLookApply(UIViewController *vc) {
     for (int k = 0; q.count && k < 900; k++) {
         NSArray *it = q.firstObject; [q removeObjectAtIndex:0];
         UIView *v = it[0];
-        BOOL inList = [it[1] boolValue] || (listCls && [v isKindOfClass:listCls]);
+        BOOL inList = [it[1] boolValue] || (listCls && [v isKindOfClass:listCls]) ||
+            [v isKindOfClass:UITableViewCell.class] || [NSStringFromClass(v.class) containsString:@"MessageCell"] || [NSStringFromClass(v.class) containsString:@"MessageList"];
         if (v.hidden || v.alpha < 0.01) continue;
         CGRect f = [v convertRect:v.bounds toView:root];
         NSString *cls = NSStringFromClass(v.class);

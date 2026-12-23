@@ -27,6 +27,7 @@
 #import "CLDTheme.h"
 #import "CLDShapes.h"
 #import "UTAccount.h"
+#import "UTAccount.h"
 #import "CLDLogger.h"
 
 static BOOL gTabBar = NO, gProfile = NO;
@@ -254,7 +255,7 @@ static UIImage *CLDTabGlyph(NSInteger role, BOOL on, CGFloat size) {
 
 static NSInteger CLDTabRole(NSString *t) {
     NSString *s = t.lowercaseString;
-    NSArray *keys = @[@[@"глав", @"home"], @[@"друз", @"friend", @"подпис", @"follow"], @[@"вход", @"inbox"],
+    NSArray *keys = @[@[@"глав", @"дом", @"home"], @[@"друз", @"friend", @"подпис", @"follow"], @[@"вход", @"inbox"],
                       @[@"проф", @"profile", @"я"], @[@"магаз", @"shop"], @[@"интерес", @"explore", @"обзор"]];
     for (NSUInteger i = 0; i < keys.count; i++)
         for (NSString *k in keys[i])
@@ -1723,6 +1724,7 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         // it refreshes — the last real title stays.
         // 2.1.1: while a re-tap settles, TikTok's momentary title («Обновить» / a spinner state) is not taken.
         if (CACurrentMediaTime() < _freezeUntil && it.label.text.length) title = it.label.text;
+        if(design==CLDDesignTikTok && role==0 && [title.lowercaseString hasPrefix:@"глав"])title=@"Дом";
         it.label.text = it.plus ? nil : (title.length ? title : it.label.text);
         if (!it.plus) it.pill.backgroundColor = pillC;
         it.label.textColor = design == 1 ? (on ? selIconC : iconC) : labelC;
@@ -1931,7 +1933,7 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
     _content.layer.cornerRadius=self.layer.cornerRadius;
     _content.clipsToBounds=YES;
     CGFloat pad=MIN(MIN(b.size.width,b.size.height)*.2,b.size.height>=56?7:5);
-    CGFloat h=b.size.height-2*pad, plusW=54, iconS=26;
+    CGFloat h=b.size.height-2*pad, plusW=CLDBarDesign()==CLDDesignTikTok?MIN(50,h):54, iconS=26;
     CGFloat selW = 0;
     NSUInteger plain = 0;
     for (NSUInteger i = 0; i < n; i++) {
@@ -2070,6 +2072,29 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
 // "+" and Inbox). After TikTok places it, the bubble is moved so the triangle points at
 // our Inbox tab; what the screen edge does not allow, the triangle takes inside the bubble.
 static __weak CLDM3TabBar *gCapsule;
+void UT119OfferLogin(UIViewController *host) {
+    NSUserDefaults *db=NSUserDefaults.standardUserDefaults;
+    if(![db boolForKey:@"ut.journeyOffer"] || !host.viewIfLoaded.window || host.presentedViewController)return;
+    if(UTAccount.shared.currentUID.length){[db removeObjectForKey:@"ut.journeyOffer"];return;}
+    UIView *bar=gCapsule.tabBar;
+    if(!bar){
+        NSMutableArray *q=[host.view.window.subviews mutableCopy];
+        for(NSUInteger i=0;i<q.count && i<600;i++){
+            UIView *v=q[i];if(v.hidden)continue;
+            if([v isKindOfClass:NSClassFromString(@"TTKTabBar")]){bar=v;break;}
+            if(q.count<600)[q addObjectsFromArray:v.subviews];
+        }
+    }
+    if(!bar)return;
+    for(UIView *b in CLDTabButtons(bar)){
+        if(CLDTabRole(CLDTabTitle(b))!=3)continue;
+        [db removeObjectForKey:@"ut.journeyOffer"];
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Аккаунт TikTok" message:@"Открой профиль для входа или регистрации." preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"Войти или зарегистрироваться" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){if(b.window)CLDTabTap(b);}]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Позже" style:UIAlertActionStyleCancel handler:nil]];
+        [host presentViewController:a animated:YES completion:nil];return;
+    }
+}
 static BOOL gBarSeeThrough = NO;   // TikTok's own bar is see-through (Friends): content runs under it
 static void CLDRelayoutLifted(void);
 static BOOL gBubbleMoving;
@@ -2631,7 +2656,19 @@ static void CLDProfilePlate(UIViewController *vc) {
     }
     plate.frame = f;
     plate.layer.cornerRadius = MIN(16, f.size.height / 2.0);   // 2.1.12: a Material 3 card, not a pill
-    plate.backgroundColor = [CLDTheme.shared.accentBright colorWithAlphaComponent:0.12];
+    plate.backgroundColor=UIColor.clearColor;
+    for(int col=0;col<3;col++){
+        UIView *card=[plate viewWithTag:7100+col];
+        if(!card){
+            card=[UIView new];card.tag=7100+col;card.userInteractionEnabled=NO;
+            card.layer.cornerCurve=kCACornerCurveContinuous;
+            [plate addSubview:card];
+        }
+        CGFloat third=plate.bounds.size.width/3;
+        card.frame=CGRectMake(col*third+2,0,MAX(0,third-4),plate.bounds.size.height);
+        card.layer.cornerRadius=MIN(19,plate.bounds.size.height*.4);
+        card.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:col==1?.2:.12];
+    }
     plate.hidden = NO;
     if (fresh) CLDLog(@"m3 profile: plate in %@ %@", NSStringFromClass(host.class), NSStringFromCGRect(f));
 }

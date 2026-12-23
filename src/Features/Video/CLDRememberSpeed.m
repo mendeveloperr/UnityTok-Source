@@ -105,9 +105,10 @@ static void CLDHookPlayer(NSString *clsName, NSString *setName) {
     SEL set = NSSelectorFromString(setName), play = @selector(play);
     Method ms = c ? class_getInstanceMethod(c, set) : NULL;
     Method mp = c ? class_getInstanceMethod(c, play) : NULL;
-    if (!ms || !mp || method_getNumberOfArguments(ms)!=3 || method_getNumberOfArguments(mp)!=2 ||
-        method_getTypeEncoding(ms)[0]!='v' || method_getTypeEncoding(mp)[0]!='v') return;
-    if (method_getImplementation(mp)==(IMP)cld_play ||
+    if (!ms || method_getNumberOfArguments(ms)!=3 ||
+        method_getTypeEncoding(ms)[0]!='v') return;
+    if(mp && (method_getNumberOfArguments(mp)!=2 || method_getTypeEncoding(mp)[0]!='v'))mp=NULL;
+    if ((mp && method_getImplementation(mp)==(IMP)cld_play) ||
         method_getImplementation(ms)==(IMP)cld_setRateD || method_getImplementation(ms)==(IMP)cld_setRateF) return;
     char t[8] = {0};
     method_getArgumentType(ms, 2, t, sizeof t);
@@ -115,7 +116,7 @@ static void CLDHookPlayer(NSString *clsName, NSString *setName) {
     CLDSpeedHook *h = &gHooks[gHookCount++];
     h->cls = c; h->set = set; h->type = t[0]; h->play = play;
     h->orig = CLDReplace(c, set, t[0] == 'f' ? (IMP)cld_setRateF : (IMP)cld_setRateD);
-    h->origPlay = CLDReplace(c, play, (IMP)cld_play);
+    if(mp)h->origPlay = CLDReplace(c, play, (IMP)cld_play);
 }
 
 BOOL CLDModDisabled(void);
@@ -133,7 +134,7 @@ __attribute__((constructor)) static void CLDRememberSpeedInit(void) {
             [CLDSettings.shared setQuietObject:@YES forKey:@"speed.holdMigrated"];
         }
         CLDHookPlayer(@"AWEVideoPlayerController", @"setPlaybackRate:");
-        CLDHookPlayer(@"IESOwnPlayerWrapper", @"setPlaybackRate:");
+        CLDHookPlayer(@"IESOwnPlayerWrapper", @"setPlayerPlaybackSpeed:");
         CLDHookPlayer(@"TTVideoEnginePlayer", @"setPlaybackSpeed:");
         // 2.1.8 (owner: «сохранять скорость воспроизведения не работает»): TikTok 47.8 plays through its TTKMedia stack,
         // which ends in the engine itself — -[TTVideoEngine setPlaybackSpeed:] / -play — none of the players above.
