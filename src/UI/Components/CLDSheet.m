@@ -206,8 +206,7 @@ static UIButton *CLDSecondaryButton(NSString *title) {
 - (instancetype)initWithNumber:(NSUInteger)n {
     if ((self = [super initWithFrame:CGRectZero])) {
         CLDTheme *t = CLDTheme.shared;
-        self.layer.cornerRadius = t.design==CLDDesignTikTok?20:14;
-        f.layer.borderColor=[t.accentBright colorWithAlphaComponent:.6].CGColor;f.layer.borderWidth=1;
+        self.layer.cornerRadius = 14;
         self.layer.cornerCurve = kCACornerCurveContinuous;
         self.clipsToBounds = YES;
         self.backgroundColor = CLDRowFill();
