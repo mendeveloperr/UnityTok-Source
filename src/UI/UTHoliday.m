@@ -179,6 +179,10 @@ static void UTCheckHoliday(void) {
     NSUserDefaults *db = NSUserDefaults.standardUserDefaults;
     BOOL surprise = event && [CLDSettings.shared boolForKey:@"winter.surprise"] && ![db boolForKey:@"ut.midnight.2027"];
     if (!surprise && [db boolForKey:UTWelcomeKey()]) return;
+    if (!surprise) {
+        NSString *uid=CLDStreak.shared.currentAccountUID;
+        if(!uid.length || [uid isEqualToString:@"local_account"])return;
+    }
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive) continue;
         UIWindow *w = ((UIWindowScene *)scene).keyWindow;

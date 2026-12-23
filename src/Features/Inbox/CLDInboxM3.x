@@ -209,6 +209,19 @@ static void CLDFitStoryNames(UIView *root) {
     %orig;
     @try {
         CLDStyleChatRow((UIView *)self);
+        UICollectionViewCell *row=(UICollectionViewCell *)self;
+        static char bgKey;
+        UIView *bg=objc_getAssociatedObject(row,&bgKey);
+        if(CLDInboxM3On() && CLDTheme.shared.design==CLDDesignTikTok){
+            if(!bg){
+                bg=[UIView new];bg.userInteractionEnabled=NO;
+                [row.contentView insertSubview:bg atIndex:0];
+                objc_setAssociatedObject(row,&bgKey,bg,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            bg.hidden=NO;bg.frame=CGRectInset(row.contentView.bounds,8,2);
+            bg.layer.cornerRadius=19;
+            bg.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.11];
+        }else bg.hidden=YES;
         static CFTimeInterval last;
         CFTimeInterval now = CACurrentMediaTime();
         if (now - last > 1.0) {

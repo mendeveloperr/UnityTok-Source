@@ -337,7 +337,7 @@ static const NSInteger kGroupTag = 7707;
             if(grouped){
                 BOOL heading=row.tag==kGroupTag;
                 BOOL last=i+1==rows.count || rows[i+1].tag==kGroupTag;
-                CGFloat radius=CLDTheme.shared.design==CLDDesignTikTok?9:18;
+                CGFloat radius=CLDTheme.shared.design==CLDDesignTikTok?28:18;
                 row.tileTop=heading?radius:3;
                 row.tileBottom=last?radius:3;
                 row.tileFill=heading?[CLDTheme.shared.accentBright colorWithAlphaComponent:.16]:CLDTheme.shared.surface2;
@@ -1637,6 +1637,28 @@ static AVAudioPlayer *gMeow;
 }
 
 - (void)addTiles {
+    BOOL ping=[CLDSettings.shared boolForKey:@"ut.ping"];
+    if(self.utGridEnabled || ping){
+        UILabel *hero=[UILabel new];
+        hero.numberOfLines=0;hero.textAlignment=NSTextAlignmentCenter;
+        hero.font=[UIFont systemFontOfSize:18 weight:UIFontWeightBold];
+        hero.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.22];
+        hero.textColor=CLDTheme.shared.textPrimary;hero.layer.cornerRadius=28;hero.clipsToBounds=YES;
+        NSString *base=self.utGridEnabled?[NSString stringWithFormat:@"UnityTok  %@\n",CLDVersionString()]:@"";
+        hero.text=[base stringByAppendingString:@"Проверка…"];
+        [hero.heightAnchor constraintEqualToConstant:self.utGridEnabled?108:52].active=YES;
+        [self.stack addArrangedSubview:hero];
+        __weak UILabel *weakHero=hero;
+        CFTimeInterval start=CACurrentMediaTime();
+        NSURLRequest *request=[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://unitystore-118.nity-ok.workers.dev/latest"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:6];
+        [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *res,NSError *error){
+            double ms=(CACurrentMediaTime()-start)*1000;
+            id info=data.length && data.length<8192?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
+            id build=[info isKindOfClass:NSDictionary.class]?info[@"build"]:nil;
+            NSString *status=[build isKindOfClass:NSNumber.class]?([build integerValue]>CLD_BUILD?@"Доступно обновление":@"Стабильных обновлений нет"):@"Нет данных";
+            dispatch_async(dispatch_get_main_queue(),^{weakHero.text=[base stringByAppendingString:ping && !error?[status stringByAppendingFormat:@"   ·   %.0f мс",ms]:status];});
+        }] resume];
+    }
     NSArray *groups = @[
         @[@"Основные функции", @"Лента и видео", @"Чаты", @"Приватность", @"Огонёк"],
         @[@"Оформление", @"Оформление", @"Профиль", @"Развлечения"],
@@ -2241,6 +2263,12 @@ static UIColor *CLDHexColor(NSString *h) {
             return;
         }
         [CLDSettings.shared setBool:on forKey:key];
+        if(on && ([key isEqual:@"ut.profile"] || [key isEqual:@"feature.m3Profile"])){
+            BOOL m=[key isEqual:@"ut.profile"];
+            [CLDSettings.shared setBool:NO forKey:m?@"feature.m3Profile":@"ut.profile"];
+            [ws rebuild];
+            [CLDSheet showActionsFrom:ws title:@"Новый профиль" subtitle:m?@"Для полного оформления включи Material 3 Expressive и перезапусти UnityTok.":@"Рекомендуем перезапустить UnityTok." actions:@[@"Понятно"] symbols:@[@"checkmark"] destructive:-1 onPick:^(__unused NSInteger i){}];
+        }
         if(on && [key isEqual:@"perf.mode"])[ws unityTokPerformancePrompt];
         if([key hasPrefix:@"oled.black"])[ws rebuild];
     };
@@ -2446,7 +2474,7 @@ static UIColor *CLDHexColor(NSString *h) {
                 if(detail.length){
                     UIView *note=[UIView new];
                     note.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.12];
-                    note.layer.cornerRadius=CLDTheme.shared.design==CLDDesignTikTok?9:18;
+                    note.layer.cornerRadius=CLDTheme.shared.design==CLDDesignTikTok?28:18;
                     UILabel *body=[UILabel new];body.numberOfLines=0;body.text=detail;
                     body.font=[CLDTheme.shared bodyFontOfSize:15 weight:UIFontWeightRegular];
                     body.textColor=CLDTheme.shared.textPrimary;
@@ -2941,6 +2969,8 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     // Профиль, Лента и видео, Чаты, Приватность, Огонёк, Смифно; small groups stay inside them, big ones are subsections.
     [self addSection:CLDL(@"Профиль") rows:@[
         [self groupRow:CLDL(@"Вид профиля")],
+        [self toggleRow:@"person.crop.square" title:@"Новый вид профиля Material 3" subtitle:@"Рекомендуем Material 3 Expressive" key:@"ut.profile"],
+        [self toggleRow:@"sparkles" title:@"Фигуры на фоне профиля" subtitle:@"Во всех темах" key:@"ut.profileShapes"],
         [self toggleRow:@"person.2" title:@"Быстрая смена аккаунта" subtitle:@"удерживай вкладку «Профиль»" key:@"profile.quickSwitch"],
         // 2.1.10 (owner, photo 2): plates under the counters and the bio, capsule buttons, the avatar's side.
         [self fn:[self toggleRow:@"paintpalette" title:@"Градиент ника" subtitle:@"перелив имени и @username" key:@"profile.gradient"] key:@"profile.gradient" options:@[
@@ -3124,16 +3154,28 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         id v = [CLDSettings.shared objectForKey:@"inbox.m3"];
         im.on = !v || [v boolValue];
         im.onToggle = ^(BOOL on) { [CLDSettings.shared setBool:on forKey:@"inbox.m3"]; };
-        [self addSection:CLDL(@"Чаты") rows:@[ im ]];
+        [self addSection:CLDL(@"Чаты") rows:@[ im, [self valueRow:@"pencil" title:@"Название входящих" value:[CLDSettings.shared objectForKey:@"ut.inboxName"]?:@"Входящие" tap:^{
+            UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Название входящих" message:@"Пустое поле вернёт исходное название" preferredStyle:UIAlertControllerStyleAlert];
+            [a addTextFieldWithConfigurationHandler:^(UITextField *f){f.text=[CLDSettings.shared objectForKey:@"ut.inboxName"];}];
+            [a addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:nil]];
+            __weak UIAlertController *w=a;
+            [a addAction:[UIAlertAction actionWithTitle:@"Сохранить" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+                [CLDSettings.shared setObject:[w.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]?:@"" forKey:@"ut.inboxName"];[ws rebuild];
+            }]];
+            [ws presentViewController:a animated:YES completion:nil];
+        }] ]];
     }
     [self addSection:CLDL(@"Чаты") rows:@[
+        [self toggleRow:@"face.smiling" title:@"Свои стикеры" subtitle:@"Фото, фигуры и GIF по ссылке GIPHY в чате и комментариях" key:@"ut.stickers"],
         [self groupRow:CLDL(@"Комментарии")],
+        [self toggleRow:@"doc.on.doc" title:@"Копировать без имени" subtitle:@"Только текст комментария" key:@"comments.copyNoAt"],
         [self toggleRow:@"character.bubble" title:@"Перевести все комментарии" subtitle:@"повторное нажатие возвращает оригиналы" key:@"comments.translateAll"],
         [self toggleRow:@"text.alignleft" title:CLDL(@"Полные комменты") subtitle:CLDL(@"комментарии сразу целиком, без «…ещё»") key:@"comments.expandAll"],
         [self valueRow:@"photo.on.rectangle.angled" title:CLDL(@"Фон комментариев")
                  value:[[CLDSettings.shared objectForKey:@"comments.bg"] length] ? CLDL(@"свой") : CLDL(@"нет") tap:^{ [ws pickCommentBackground]; }],
         [self toggleRow:@"face.smiling" title:CLDL(@"Круглые стикеры") subtitle:CLDL(@"стикеры и картинки в комментариях и чатах") key:@"stickers.round"],
         [self groupRow:CLDL(@"Входящие")],
+        [self toggleRow:@"repeat" title:@"Без репостов" subtitle:@"Скрывать репосты в активности" key:@"notices.reposts"],
         [self toggleRow:@"heart.slash" title:CLDL(@"Без лайков") subtitle:CLDL(@"в «Активности» не видно лайков") key:@"notices.hideLikes"],
         [self toggleRow:@"text.bubble" title:CLDL(@"Без комментариев") subtitle:CLDL(@"в «Активности» не видно комментариев") key:@"notices.hideComments"],
         [self toggleRow:@"person.badge.plus" title:CLDL(@"Без подписчиков") subtitle:CLDL(@"в «Активности» не видно новых подписчиков") key:@"notices.hideFollows"],
@@ -3376,7 +3418,14 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
                                      tap:^{ [ws showTopTabsPicker]; }];
     tabsRow.preview = CLDTopTabsPreview();
     CLDRowView *newTabs = [self toggleRow:@"capsule" title:CLDL(@"Новые вкладки сверху") subtitle:CLDL(@"вкладки ленты на капсуле с бегущей подсветкой") key:@"topTabs.new"];
-    [self addSection:CLDL(@"Оформление") rows:@[ [self groupRow:CLDL(@"Скрытие интерфейса")], takoRow, tabsRow, newTabs ]];
+    [self addSection:CLDL(@"Оформление") rows:@[ [self groupRow:CLDL(@"Скрытие интерфейса")], takoRow, tabsRow, newTabs,
+        [self groupRow:@"Кнопки ленты"],
+        [self toggleRow:@"eye" title:@"Прозрачный интерфейс" subtitle:@"Глаз в ленте переключает прозрачность на 70%" key:@"ut.eye"],
+        [self toggleRow:@"eye.slash" title:@"Скрыть лайк" subtitle:@"На видео" key:@"ut.hideLike"],
+        [self toggleRow:@"eye.slash" title:@"Скрыть комментарии" subtitle:@"На видео" key:@"ut.hideComment"],
+        [self toggleRow:@"eye.slash" title:@"Скрыть избранное" subtitle:@"На видео" key:@"ut.hideCollect"],
+        [self toggleRow:@"eye.slash" title:@"Скрыть поделиться" subtitle:@"На видео" key:@"ut.hideShare"],
+        [self toggleRow:@"eye.slash" title:@"Скрыть аватар" subtitle:@"На видео" key:@"ut.hideAvatar"] ]];
 
     // 2.1.1 (owner): the «Анимации» section is gone; one switch is left — «Желейные кнопки» (in «Развлечения»).
     CLDRowView *fxPress = [self toggleRow:@"hand.tap" title:CLDL(@"Желейные кнопки") subtitle:CLDL(@"любая кнопка мягко пружинит, как желе") key:@"fx.press"];
@@ -3423,6 +3472,16 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     [self addSection:CLDL(@"Оформление") rows:@[
         [self groupRow:CLDL(@"Движение")],
         [self toggleRow:@"wind" title:@"Парение карточек" subtitle:@"Лёгкое движение карточек сетки" key:@"settings.floatCards"],
+        [self toggleRow:@"network" title:@"Задержка сети" subtitle:@"Время ответа UnityStore в настройках" key:@"ut.ping"],
+        [self groupRow:@"Фон Material 3"],
+        [self toggleRow:@"eye.slash" title:@"Скрыть фигуры" subtitle:@"В настройках" key:@"ut.noShapes"],
+        [self choiceRow:@"star" title:@"Форма" key:@"ut.shape" labels:@[@"Авто",@"Цветок",@"Круг",@"Звезда"]],
+        [self choiceRow:@"paintpalette" title:@"Оттенок" key:@"ut.tint" labels:@[@"Акцент",@"Мята",@"Сирень",@"Персик"]],
+        [self choiceRow:@"arrow.up.left.and.arrow.down.right" title:@"Размер" key:@"ut.size" labels:@[@"Авто",@"Меньше",@"Больше"]],
+        [self valueRow:@"arrow.uturn.backward" title:@"Вернуть фон темы" value:@"" tap:^{
+            for(NSString *k in @[@"ut.noShapes",@"ut.shape",@"ut.tint",@"ut.size"])[CLDSettings.shared setInteger:0 forKey:k];
+            [ws rebuild];
+        }],
         [self toggleRow:@"rotate.right" title:CLDL(@"Вращение фигур") subtitle:CLDL(@"один оборот за 18 секунд") key:@"settings.spinChips"],
         [self fn:[self linkRow:@"waveform.path" title:@"Анимации интерфейса" subtitle:@"Стиль и темп переходов" tap:^{}] key:nil options:@[
         [self choiceRow:@"waveform.path" title:@"Стиль" key:@"settings.motionStyle" labels:@[@"Пружина",@"Плавно",@"Выкл"]],
@@ -3464,6 +3523,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         ]],
             [self toggleRow:@"cube" title:CLDL(@"Анимация загрузки")
                  subtitle:CLDL(@"логотип UnityTok с вращающейся дугой") key:@"loader.unitytok"],
+        [self choiceRow:@"circle.dashed" title:@"Индикатор" key:@"loader.style" labels:@[@"Кольцо",@"Волна",@"Фигура"]],
         pro, dots,
     ]];
     [self addSection:CLDL(@"Профиль") rows:@[
@@ -3860,6 +3920,13 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     BOOL material = CLDTheme.shared.design == CLDDesignMaterial;
     BOOL music = CLDTheme.shared.design==CLDDesignTikTok;
     UIColor *ink = (material||music) ? CLDTheme.shared.accentBright : CLDTheme.shared.textPrimary;
+    BOOL md=material||music||CLDTheme.shared.winter;
+    CLDSettings *prefs=CLDSettings.shared;
+    backdrop.hidden=md && [prefs boolForKey:@"ut.noShapes"];
+    NSInteger tint=md?[prefs integerForKey:@"ut.tint"]:0;
+    if(tint==1)ink=UIColor.systemMintColor;
+    if(tint==2)ink=UIColor.systemPurpleColor;
+    if(tint==3)ink=UIColor.systemOrangeColor;
     UIColor *color = [ink colorWithAlphaComponent:material ? 0.13 : 0.11];
     BOOL spin = !UIAccessibilityIsReduceMotionEnabled() && self.view.window != nil;
 
@@ -3901,21 +3968,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
                 }
             }
         } else if (music) {
-            path=[UIBezierPath bezierPath];
-            if(i%2==0){
-                [path appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(size*.10,size*.55,size*.42,size*.36)]];
-                [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(size*.37,size*.08,size*.15,size*.63) cornerRadius:size*.06]];
-                [path moveToPoint:CGPointMake(size*.43,size*.09)];
-                [path addCurveToPoint:CGPointMake(size*.84,size*.32) controlPoint1:CGPointMake(size*.61,size*.1) controlPoint2:CGPointMake(size*.55,size*.30)];
-                [path addLineToPoint:CGPointMake(size*.84,size*.49)];
-                [path addQuadCurveToPoint:CGPointMake(size*.43,size*.26) controlPoint:CGPointMake(size*.55,size*.46)];
-                [path closePath];
-            }else{
-                for(int j=0;j<7;j++){
-                    CGFloat h=size*(.24+.56*fabs(sin(j*1.34+.3)));
-                    [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(size*(.06+j*.13),(size-h)*.5,size*.083,h) cornerRadius:size*.042]];
-                }
-            }
+            path=[CLDShapes sparkPathInRect:rect lobes:5+i amplitude:.18];
         } else if (material) {
             path = i % 2 == 0 ? [CLDShapes sparkPathInRect:rect lobes:6 + i amplitude:0.17]
                               : [UIBezierPath bezierPathWithRoundedRect:CGRectInset(rect, size * 0.1, size * 0.1) cornerRadius:size * 0.23];
@@ -3931,7 +3984,12 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
                 }
             }
         }
-        shape.bounds = rect;
+        NSInteger form=md?[prefs integerForKey:@"ut.shape"]:0;
+        if(form)path=form==2?[UIBezierPath bezierPathWithOvalInRect:rect]:[CLDShapes sparkPathInRect:rect lobes:form==1?8:5 amplitude:form==1?.11:.28];
+        NSInteger sz=md?[prefs integerForKey:@"ut.size"]:0;
+        CGFloat factor=sz==1?.7:sz==2?1.35:1;
+        [path applyTransform:CGAffineTransformMakeScale(factor,factor)];
+        shape.bounds = CGRectMake(0,0,size*factor,size*factor);
         shape.position = CGPointMake(CGRectGetWidth(bounds) * positions[i].x, CGRectGetHeight(bounds) * positions[i].y);
         if (winter && i == 2) shape.position = CGPointMake(bounds.size.width*.25,bounds.size.height*.67);
         shape.path = path.CGPath;
@@ -3991,7 +4049,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
         UIStackView *card=[UIStackView new];card.axis=UILayoutConstraintAxisVertical;
         card.spacing=10;card.layoutMarginsRelativeArrangement=YES;card.layoutMargins=UIEdgeInsetsMake(17,17,17,17);
         card.layer.cornerCurve=kCACornerCurveContinuous;
-        card.layer.cornerRadius=t.design==CLDDesignTikTok?9:t.design==CLDDesignNothing?14:UTCornerRadius(23);
+        card.layer.cornerRadius=t.design==CLDDesignTikTok?28:t.design==CLDDesignNothing?14:UTCornerRadius(23);
         card.backgroundColor=t.surface;
         card.layer.borderColor=[t.accentBright colorWithAlphaComponent:.22].CGColor;
         card.layer.borderWidth=t.design==CLDDesignNothing?1:.5;
@@ -4032,7 +4090,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     _utDone.tintColor=t.accentBright;
     [self utBellRefresh];
     bar.tintColor = t.design == CLDDesignNothing ? t.textPrimary : t.accentBright;
-    self.overrideUserInterfaceStyle = t.design==CLDDesignTikTok ? UIUserInterfaceStyleUnspecified : light ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+    self.overrideUserInterfaceStyle = t.design==CLDDesignTikTok ? UIUserInterfaceStyleDark : light ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
     a.shadowColor = UIColor.clearColor;
     a.titleTextAttributes = titleAttrs;
     // 2.1.55 (owner: «добавь подложку под надпись «Настройки мода», чтобы не перекрывали её настройки»): the home screen gets
@@ -4663,7 +4721,7 @@ NSString *CLDUIDump(void) {
 }
 
 - (NSString *)styleName { return CLDTheme.shared.designName; }
-- (NSArray<NSString *> *)designNames { return @[@"Material 3", @"Nothing UI", @"NewYear UI", @"TikTok UI"]; }
+- (NSArray<NSString *> *)designNames { return @[@"Material 3", @"Nothing UI", @"NewYear UI", @"Expressive"]; }
 // 0.85: a small preview of each design system for the picker.
 - (UIImage *)designPreview:(NSInteger)i {
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];

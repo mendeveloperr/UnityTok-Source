@@ -933,13 +933,13 @@ static const NSInteger kTilePicTag = 0x71E1, kTileNameTag = 0x71E2;
             iv.frame = CGRectInset(tile.bounds, on ? 5 : 2, on ? 5 : 2);
             iv.layer.cornerRadius = on ? 10 : iv.bounds.size.width / 2;
             iv.clipsToBounds = YES;
-            tile.layer.cornerRadius = t.design==CLDDesignTikTok?9:14;
+            tile.layer.cornerRadius = t.design==CLDDesignTikTok?26:14;
             tile.layer.borderWidth = on ? 2 : 0;
             tile.layer.borderColor = t.textPrimary.CGColor;
             l.hidden = YES;
         } else {
             tile.backgroundColor = CLDMixColor(t.surface, t.textPrimary, 0.06);
-            tile.layer.cornerRadius = t.design==CLDDesignTikTok?9:20;
+            tile.layer.cornerRadius = t.design==CLDDesignTikTok?26:20;
             tile.layer.cornerCurve = kCACornerCurveContinuous;
             tile.layer.borderWidth = on ? 2 : 0;
             tile.layer.borderColor = t.accentBright.CGColor;

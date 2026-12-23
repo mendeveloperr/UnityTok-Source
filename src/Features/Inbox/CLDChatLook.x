@@ -189,7 +189,7 @@ static void CLDChatLookApply(UIViewController *vc) {
             && f.size.width > 40 && f.size.height > 24 && f.size.width < W * 0.9 && f.size.height < H * 0.6
             && ([CLDSettings.shared boolForKey:@"stickers.round"] || !CLDHoldsPicture(v, 4))) {
             CLDRestyle(v, nil, MIN(22, f.size.height / 2));
-            v.layer.masksToBounds = YES;
+            if(!v.subviews.count) v.layer.masksToBounds = YES;
         }
         for (UIView *s in v.subviews) [q addObject:@[s, @(inList)]];
     }

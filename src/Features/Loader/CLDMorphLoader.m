@@ -70,6 +70,15 @@
     for(int i=0;i<2;i++){
         [path addArcWithCenter:center radius:size*.44 startAngle:-M_PI_2 endAngle:M_PI*1.5 clockwise:YES];
     }
+    NSInteger mode=[CLDSettings.shared integerForKey:@"loader.style"];
+    if(mode){
+        path=[UIBezierPath bezierPath];
+        for(int i=0;i<=240;i++){
+            CGFloat a=i*M_PI/60, radius=size*(.43+.05*sin(a*(mode==1?12:6)));
+            CGPoint p=CGPointMake(center.x+radius*cos(a),center.y+radius*sin(a));
+            if(i)[path addLineToPoint:p];else [path moveToPoint:p];
+        }
+    }
     _orbit.path=path.CGPath;
     [CATransaction commit];
     [self refreshColor];

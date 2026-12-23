@@ -17,13 +17,15 @@
 #import <objc/message.h>
 #import "CLDSafeKV.h"
 #import "CLDSettings.h"
+#import "CLDShapes.h"
 #import "CLDTheme.h"
 #import "CLDLogger.h"
 
 BOOL CLDModDisabled(void);
 
-static BOOL CLDLookOn(void) { return [CLDSettings.shared boolForKey:@"feature.m3Profile"]; }
+static BOOL CLDLookOn(void) { return ([CLDSettings.shared boolForKey:@"feature.m3Profile"] || [CLDSettings.shared boolForKey:@"ut.profile"]); }
 static NSInteger CLDAvatarSide(void) {
+    if([CLDSettings.shared boolForKey:@"ut.profile"])return 1;
     NSInteger s = [CLDSettings.shared integerForKey:@"profile.avatarSide"];
     return s >= 0 && s <= 2 ? s : 0;
 }
@@ -71,6 +73,18 @@ static void UTMoveX(UIView *v, CGFloat dx) {
 static void CLDApplySide(id comp, UIView *header) {
     if (!utHeaders) utHeaders = [NSHashTable weakObjectsHashTable];
     [utHeaders addObject:header];
+    static char decorKey;
+    CAShapeLayer *decor=objc_getAssociatedObject(header,&decorKey);
+    if([CLDSettings.shared boolForKey:@"ut.profileShapes"]){
+        if(!decor){
+            decor=[CAShapeLayer layer];
+            [header.layer insertSublayer:decor atIndex:0];
+            objc_setAssociatedObject(header,&decorKey,decor,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        decor.hidden=NO;
+        decor.fillColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.13].CGColor;
+        decor.path=[CLDShapes sparkPathInRect:CGRectMake(header.bounds.size.width-120,8,112,112) lobes:8 amplitude:.16].CGPath;
+    }else decor.hidden=YES;
     NSInteger want = CLDLookOn() ? CLDAvatarSide() : 0;
     UIView *side = CLDSafeKV(comp, @"sideView"), *main = CLDSafeKV(comp, @"mainView");
     if (![side isKindOfClass:UIView.class] || ![main isKindOfClass:UIView.class] ||
@@ -208,7 +222,7 @@ static void CLDStyleButtons(UIView *container) {
         }
         if ([saved[@"n"] boolValue] && ![cur isEqual:mine]) fill.backgroundColor = mine;
         b.layer.cornerCurve = kCACornerCurveContinuous;
-        b.layer.cornerRadius = h / 2;
+        b.layer.cornerRadius = [CLDSettings.shared boolForKey:@"ut.profile"]?14:h/2;
         if (fill != b) { fill.layer.cornerCurve = kCACornerCurveContinuous; fill.layer.cornerRadius = h / 2; }
         first = NO;
     }

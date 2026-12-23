@@ -56,7 +56,7 @@
 
 // 2.1.19: glass cards are rounder than the other styles' (as round as the card allows).
 - (CGFloat)shownRadius {
-    if(CLDTheme.shared.design==CLDDesignTikTok)return MIN(9,_radius);
+    if(CLDTheme.shared.design==CLDDesignTikTok)return MIN(30,_radius+6);
     if (CLDTheme.shared.design != CLDDesignGlass) return UTCornerRadius(_radius);
     CGFloat r = _radius > 0 ? _radius + 10 : 0;
     CGFloat h = self.bounds.size.height;

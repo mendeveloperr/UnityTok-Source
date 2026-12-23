@@ -96,18 +96,55 @@ static void UTUpdates(void){
     }] resume];
 }
 static NSMapTable *utSimpleViews;
+static BOOL utDim;
+static UIButton *utEye;
+static NSMapTable *utPlates;
 static void UTSimple(UIView *root){
-    if(![CLDSettings.shared boolForKey:@"feed.simple"] || !root){
-        for(UIView *v in utSimpleViews)v.alpha=[[utSimpleViews objectForKey:v] doubleValue];
-        utSimpleViews=nil;return;
+    CLDSettings *prefs=CLDSettings.shared;
+    BOOL simple=[prefs boolForKey:@"feed.simple"];
+    BOOL eye=root && [prefs boolForKey:@"ut.eye"];
+    BOOL express=CLDTheme.shared.design==CLDDesignTikTok;
+    if(!eye){[utEye removeFromSuperview];utEye=nil;utDim=NO;}
+    else {
+        if(!utEye){
+            utEye=[UIButton buttonWithType:UIButtonTypeSystem];
+            utEye.tintColor=UIColor.whiteColor;utEye.backgroundColor=[UIColor.blackColor colorWithAlphaComponent:.36];
+            utEye.layer.cornerRadius=19;utEye.accessibilityLabel=@"Прозрачность кнопок";
+            [utEye addAction:[UIAction actionWithHandler:^(UIAction *a){utDim=!utDim;UTSimple(utEye.superview);}] forControlEvents:UIControlEventTouchUpInside];
+        }
+        if(utEye.superview!=root)[root addSubview:utEye];
+        utEye.frame=CGRectMake(10,root.safeAreaInsets.top+48,38,38);
+        [utEye setImage:[UIImage systemImageNamed:utDim?@"eye.slash":@"eye"] forState:UIControlStateNormal];
     }
+    for(UIView *v in utSimpleViews)v.alpha=[[utSimpleViews objectForKey:v] doubleValue];
+    [utSimpleViews removeAllObjects];
+    for(UIView *v in utPlates)[[utPlates objectForKey:v] setHidden:YES];
+    if(!root)return;
+    BOOL like=[prefs boolForKey:@"ut.hideLike"],comment=[prefs boolForKey:@"ut.hideComment"],save=[prefs boolForKey:@"ut.hideCollect"],share=[prefs boolForKey:@"ut.hideShare"],avatar=[prefs boolForKey:@"ut.hideAvatar"];
+    if(!(simple||express||like||comment||save||share||avatar||utDim))return;
     if(!utSimpleViews)utSimpleViews=[NSMapTable weakToStrongObjectsMapTable];
+    if(!utPlates)utPlates=[NSMapTable weakToWeakObjectsMapTable];
     NSMutableArray *q=[root.subviews mutableCopy];
-    for(NSUInteger i=0;i<q.count && i<700;i++){
+    for(NSUInteger i=0;i<q.count && i<900;i++){
         UIView *v=q[i];NSString *name=NSStringFromClass(v.class);
-        if([name containsString:@"PlayInteractionUserAvatar"] || [name containsString:@"PlayInteractionMusic"] || [name containsString:@"MusicTitle"] || [name containsString:@"MusicMarquee"]){
-            if(![utSimpleViews objectForKey:v])[utSimpleViews setObject:@(v.alpha) forKey:v];v.alpha=0;
-        }else if(!v.hidden && v.alpha>.01 && q.count<700)[q addObjectsFromArray:v.subviews];
+        if(v.hidden || v.alpha<.01 || v==utEye)continue;
+        BOOL right=[name containsString:@"FeedRightInteraction"]||[name containsString:@"PlayInteractionRight"];
+        BOOL desc=[name containsString:@"PlayInteractionDescription"];
+        BOOL top=[name containsString:@"SearchButton"]||[name containsString:@"LiveButton"];
+        BOOL action=[name containsString:@"Interaction"]||[name containsString:@"Button"];
+        BOOL hide=((simple||avatar)&&[name containsString:@"PlayInteractionUserAvatar"])||
+        (simple&&([name containsString:@"PlayInteractionMusic"]||[name containsString:@"MusicTitle"]||[name containsString:@"MusicMarquee"]))||
+        (action&&((like&&([name containsString:@"Digg"]||[name containsString:@"Like"]))||(comment&&[name containsString:@"Comment"])||(save&&([name containsString:@"Collect"]||[name containsString:@"Favorite"]))||(share&&[name containsString:@"Share"])));
+        if(express && (right||desc||top) && ![v isKindOfClass:UILabel.class] && v.bounds.size.height>16 && v.bounds.size.height<root.bounds.size.height*.75){
+            UIView *plate=[utPlates objectForKey:v];
+            if(!plate){plate=[UIView new];plate.userInteractionEnabled=NO;[v insertSubview:plate atIndex:0];[utPlates setObject:plate forKey:v];}
+            plate.hidden=NO;plate.frame=v.bounds;plate.layer.cornerRadius=top?v.bounds.size.height/2:20;
+            plate.backgroundColor=[UIColor colorWithWhite:.06 alpha:.48];
+        }
+        BOOL fade=utDim&&(right||top||[v isKindOfClass:UIButton.class]);
+        if(fade)for(UIView *a=v.superview;a && a!=root;a=a.superview)if([utSimpleViews objectForKey:a]){fade=NO;break;}
+        if(hide||fade){[utSimpleViews setObject:@(v.alpha) forKey:v];v.alpha=hide?0:v.alpha*.3;}
+        if(!hide && q.count<900)[q addObjectsFromArray:v.subviews];
     }
 }
 static NSString *UT8String(id object) {

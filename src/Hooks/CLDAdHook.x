@@ -294,9 +294,11 @@ static NSArray *CLDFilterNotices(NSArray *list) {
     CLDSettings *st = CLDSettings.shared;
     BOOL likes = [st boolForKey:@"notices.hideLikes"], comments = [st boolForKey:@"notices.hideComments"],
          follows = [st boolForKey:@"notices.hideFollows"], ats = [st boolForKey:@"notices.hideMentions"];
-    if (!(likes || comments || follows || ats) || ![list isKindOfClass:NSArray.class] || !list.count) return list;
+    BOOL reposts=[st boolForKey:@"notices.reposts"];
+    if (!(likes || comments || follows || ats || reposts) || ![list isKindOfClass:NSArray.class] || !list.count) return list;
     NSIndexSet *drop = [list indexesOfObjectsPassingTest:^BOOL(id o, __unused NSUInteger i, __unused BOOL *stop) {
         @try {
+            if(reposts)for(NSString *key in @[@"repostNotice",@"friendRepostNotice",@"rePostNotice"])if([o respondsToSelector:NSSelectorFromString(key)] && [o valueForKey:key])return YES;
             if (likes && [o respondsToSelector:NSSelectorFromString(@"diggNotice")] && [o valueForKey:@"diggNotice"]) return YES;
             if (comments && [o respondsToSelector:NSSelectorFromString(@"commentNotice")] && [o valueForKey:@"commentNotice"]) return YES;
             if (follows && [o respondsToSelector:NSSelectorFromString(@"followNotice")] && [o valueForKey:@"followNotice"]) return YES;

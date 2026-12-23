@@ -6,7 +6,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = UnityTok
 
-UnityTok_FILES = Tweak.x Features/UnityTokRuntime.x Features/UTCompanion.x \
+UnityTok_FILES = Features/UT119Stickers.m Tweak.x Features/UnityTokRuntime.x Features/UTCompanion.x \
                   UI/Components/CLDStickerPicker.m UI/Components/CLDScrollAnimPicker.m \
                   Core/CLDLogger.m \
                   Features/Debug/CLDCrashCatch.m Features/Debug/CLDAutoReport.m Features/Debug/CLDReportConsent.m Features/Debug/CLDTouchWatch.x Features/Debug/CLDUICheck.m Features/Camera/CLDColorFlash.x Features/Inbox/CLDInboxM3.x \

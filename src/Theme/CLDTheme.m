@@ -145,7 +145,7 @@ static BOOL CLDAppearanceLight(void) {
 - (NSString *)designName {
     if (self.winter) return @"NewYear UI";
     switch (CLDDesignNow()) {
-        case CLDDesignTikTok: return @"TikTok UI";
+        case CLDDesignTikTok: return @"Material 3 Expressive";
         case CLDDesignGlass: return @"Liquid Glass";
         case CLDDesignNothing: return @"Nothing UI";
         default: return @"Material 3";
@@ -254,16 +254,16 @@ static BOOL CLDAppearanceLight(void) {
 
 // Nothing UI: black / white and greys only (the accent still colours TikTok — «Цвета TikTok под акцент»).
 // Liquid Glass: translucent whites over the page; the glass itself is a material (CLDSurfaceView).
-- (UIColor *)bg { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return UIColor.systemGroupedBackgroundColor;
+- (UIColor *)bg { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [UIColor colorWithWhite:.055 alpha:1];
     if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0xF2F2F2 : 0x000000];
     return [CLDTheme colorFromHex:TokensFor(self.accent).bg0];
 }
-- (UIColor *)surface { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return UIColor.secondarySystemGroupedBackgroundColor;
+- (UIColor *)surface { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [UIColor colorWithWhite:.115 alpha:1];
     if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0xFFFFFF : 0x0F0F0F];
     if (CLDDesignNow() == CLDDesignGlass) return [UIColor colorWithWhite:1 alpha:0.07];
     return [CLDTheme colorFromHex:TokensFor(self.accent).surface];
 }
-- (UIColor *)surface2 { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return UIColor.tertiarySystemGroupedBackgroundColor;
+- (UIColor *)surface2 { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [UIColor colorWithWhite:.17 alpha:1];
     if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0xE8E8E8 : 0x1C1C1C];
     if (CLDDesignNow() == CLDDesignGlass) return [UIColor colorWithWhite:1 alpha:0.11];
     return [CLDTheme colorFromHex:TokensFor(self.accent).surface2];

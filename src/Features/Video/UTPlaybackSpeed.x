@@ -79,7 +79,8 @@ static void UTUnlock(void);
 double UTBoost(double rate) {
     if (fabs(rate-2.) >= .001) return rate;
     if (NSThread.isMainThread && utPanelRate>2.) return utPanelRate;
-    return rate; // keep the native hold/lock state machine at its expected 2x
+    if(NSThread.isMainThread && (utActive || utLocked)) return UTRate();
+    return rate;
 }
 static double utBefore=1;
 static __weak id utInitial;

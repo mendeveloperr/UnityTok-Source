@@ -14,7 +14,7 @@
 static const void *kCapsuleKey = &kCapsuleKey;
 static const void *kPillKey = &kPillKey;
 
-static BOOL CLDProfileTabsOn(void) { return [CLDSettings.shared boolForKey:@"feature.m3Profile"]; }
+static BOOL CLDProfileTabsOn(void) { return ([CLDSettings.shared boolForKey:@"feature.m3Profile"] || [CLDSettings.shared boolForKey:@"ut.profile"]); }
 
 static UIColor *CLDTabTone(CGFloat alpha) {
     return [CLDTheme.shared.accentBright colorWithAlphaComponent:alpha];

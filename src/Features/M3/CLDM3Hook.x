@@ -385,7 +385,7 @@ static NSInteger gLastSelected = -1;   // survives a re-created bar (TikTok may 
 //  Nothing UI   — a flat monochrome bar with a hairline and strict corners; the selected tab an ink
 //                 rounded rectangle with the paper-coloured icon and title and Nothing's red dot.
 static CGFloat UTBarRadius(CGFloat h,NSInteger design){
-    if(design==CLDDesignTikTok)return MIN(24,h*.46);
+    if(design==CLDDesignTikTok)return h*.5;
     if(design==CLDDesignNothing)return MIN(20,h*.5);
     return h*.5;
 }
@@ -1038,7 +1038,7 @@ static BOOL CLDHasPictureUnder(UIView *root, CGRect area, NSInteger budget) {
 - (void)styleLayout {
     NSInteger d = CLDBarDesign();
     CGRect b = self.bounds;
-    if (d==CLDDesignTikTok) self.layer.cornerRadius=MIN(24,b.size.height*.46);
+    if (d==CLDDesignTikTok) self.layer.cornerRadius=b.size.height*.5;
     if (d == 2) self.layer.cornerRadius = MIN(b.size.height / 2.0, 20);
     if (d != 1) return;
     UIView *layers[] = { _liveBG ?: (UIView *)_glassBG, _liveTint, _edge, _rim };
@@ -1678,15 +1678,15 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         _litC = selIconC;
         pillC = UIColor.clearColor;
     } else if (design == CLDDesignTikTok) {
-        self.backgroundColor=UIColor.systemBackgroundColor;
+        self.backgroundColor=th.surface;
         self.layer.borderWidth=0;
         self.layer.shadowOpacity=0;
         self.layer.cornerCurve=kCACornerCurveContinuous;
         self.layer.cornerRadius=MIN(24,CGRectGetHeight(self.bounds)*.46);
         self.clipsToBounds=YES;
-        iconC=UIColor.secondaryLabelColor;
+        iconC=th.textMuted;
         labelC=selIconC=th.accentBright;
-        pillC=UIColor.clearColor;
+        pillC=[th.accentBright colorWithAlphaComponent:.22];
     } else if (design == 2) {   // Nothing UI: ink and paper
         BOOL light = th.nothingLight;
         self.backgroundColor = light ? [UIColor colorWithWhite:0.98 alpha:0.97] : [UIColor colorWithWhite:0.02 alpha:0.94];
@@ -1710,6 +1710,10 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         it.plus = CLDIsPlus(b, title);
         it.userInteractionEnabled = !it.plus;   // TikTok's own "+" lies on top of it (see the bar hook)
         NSInteger role = CLDTabRole(title);
+        if(role==2){
+            NSString *custom=[CLDSettings.shared objectForKey:@"ut.inboxName"];
+            if(custom.length) title=custom;
+        }
         it.avatar = role == 3 && gAvatar;
         BOOL profileTab=role==3 || (role<0 && !title.length && i+1==btns.count && !it.plus);
         BOOL allowHold=profileTab && [CLDSettings.shared boolForKey:@"profile.quickSwitch"];
@@ -1891,6 +1895,12 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
                 l.cornerRadius = it.pill.layer.cornerRadius;
                 l.zPosition = -1;
             }
+            if(CLDBarDesign()==CLDDesignTikTok){
+                CAShapeLayer *flower=[CAShapeLayer layer];
+                flower.path=[CLDShapes sparkPathInRect:it.pill.bounds lobes:10 amplitude:.09].CGPath;
+                it.pill.layer.mask=flower;
+                it.pill.backgroundColor=CLDTheme.shared.accentBright;
+            }else it.pill.layer.mask=nil;
             it.pill.alpha = 1;
             it.icon.frame = CGRectMake((slot - 20) / 2.0, (h - 20) / 2.0, 20, 20);
             it.label.frame = CGRectZero;
@@ -1959,6 +1969,12 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
             it.pill.frame = CGRectMake(2, (ib.size.height - ph) / 2.0, MAX(0,ib.size.width - 4), ph);
             it.pill.layer.cornerCurve=self.layer.cornerCurve;
             it.pill.layer.cornerRadius=UTButtonRadius(self.layer.cornerRadius,pad+(h-ph)/2,it.pill.bounds);
+            if(CLDBarDesign()==CLDDesignTikTok){
+                CAShapeLayer *flower=[CAShapeLayer layer];
+                flower.path=[CLDShapes sparkPathInRect:it.pill.bounds lobes:10 amplitude:.09].CGPath;
+                it.pill.layer.mask=flower;
+                it.pill.backgroundColor=CLDTheme.shared.accentBright;
+            }else it.pill.layer.mask=nil;
             it.pill.alpha = 1;
             it.icon.frame = CGRectMake((ib.size.width - iconS) / 2.0, (ib.size.height - iconS) / 2.0, iconS, iconS);
         } else {
@@ -2475,7 +2491,7 @@ static void CLDProfilePlate(UIViewController *vc) {
     // Live since 0.55 (owner: «больше функций сразу после включения»): hooks always in, the
     // switch is read here — off hides the plate on the next layout, on draws it.
     // 2.1.13 (owner: «новый вид профиля как у эталон»): its look has no plate under the counters; they stand on the page.
-    if (!gProfile || YES) { plate.hidden = YES; return; }
+    if (![CLDSettings.shared boolForKey:@"ut.profile"]) { plate.hidden = YES; return; }
     NSMutableArray<UIView *> *labels = [NSMutableArray array];
     CLDFindCounters(vc.view, UIScreen.mainScreen.bounds.size.height * 0.6, 30, labels);
     // Only the counters row: a caption inside a button ("Подписки ▾" on another user's

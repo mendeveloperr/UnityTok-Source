@@ -17,6 +17,9 @@ static BOOL UnityTokKeyboard(UIView *v){
 static BOOL UnityTokBlackSurface(UIView *v,UIColor *color){
     if(!color || [v isKindOfClass:UIControl.class] || [v isKindOfClass:UILabel.class] ||
        [v isKindOfClass:UIImageView.class] || [v.layer isKindOfClass:AVPlayerLayer.class])return NO;
+    if(!utBlackKeys && !utBlackUI)return NO;
+    NSString *cls=NSStringFromClass(v.class);
+    if([cls containsString:@"Bubble"] || [cls containsString:@"Message"])return NO;
     BOOL keys=UnityTokKeyboard(v);
     if(!(keys?utBlackKeys:utBlackUI))return NO;
     UIColor *resolved=[color resolvedColorWithTraitCollection:v.traitCollection];
@@ -120,4 +123,31 @@ static void UnityTokRuntimeSettings(void){
                     if(UnityTokKeyboard(w) || [NSStringFromClass(w.class) containsString:@"TextEffects"])UnityTokPaint(w);
     }];
     dispatch_async(dispatch_get_main_queue(),^{UnityTokRuntimeSettings();});
+}
+
+// Use only TikTok's optional skip action on the interests screen.
+static void UT119Skip(UIView *view){
+    if(view.hidden||view.alpha<.1)return;
+    if([view isKindOfClass:UIButton.class]){
+        UIButton *b=(UIButton *)view;
+        NSString *title=(b.currentTitle?:b.accessibilityLabel).lowercaseString;
+        if(b.enabled && ([title isEqual:@"пропустить"]||[title isEqual:@"skip"])){
+            [b sendActionsForControlEvents:UIControlEventTouchUpInside];return;
+        }
+    }
+    for(UIView *child in view.subviews.copy)UT119Skip(child);
+}
+%group UT119Journey
+%hook AWENewUserJourneyInterestChooseViewController
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    UIView *page=((UIViewController *)self).view;
+    dispatch_async(dispatch_get_main_queue(),^{if(page.window)UT119Skip(page);});
+}
+%end
+%end
+%ctor {
+    if(NSClassFromString(@"AWENewUserJourneyInterestChooseViewController")){
+        %init(UT119Journey);
+    }
 }
