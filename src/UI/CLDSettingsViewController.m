@@ -1552,7 +1552,11 @@ static AVAudioPlayer *gMeow;
     CLDTheme *theme=CLDTheme.shared;
     BOOL mono=theme.design==CLDDesignNothing;
     BOOL material=theme.design==CLDDesignMaterial;
-    BOOL light=theme.design==CLDDesignTikTok ? i%4==0 : material && (i%5==1||i%5==3);
+    static uint32_t seed;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{seed=arc4random();});
+    NSUInteger variant=(seed ^ self.page.hash ^ self.subpage.hash ^ ((i/2)*2654435761u))%3;
+    BOOL light=theme.design==CLDDesignTikTok ? (row.onToggle?row.isOn:(i%4==0)) : material && (i%5==1||i%5==3);
     UIColor *fg=light?theme.accentPillFg:theme.textPrimary;
     UIControl *tile=[UIControl new];
     tile.layer.cornerCurve=kCACornerCurveContinuous;
@@ -1572,7 +1576,8 @@ static AVAudioPlayer *gMeow;
     title.text=row.titleText; sub.text=row.subtitleText;
     if(self.subpage && row.onToggle)sub.text=row.isOn?CLDL(@"Включено"):CLDL(@"Выключено");
     else if(self.subpage && row.value.length)sub.text=row.value;
-    title.numberOfLines=0; sub.numberOfLines=2;
+    title.numberOfLines=0; sub.numberOfLines=0;
+    title.lineBreakMode=NSLineBreakByWordWrapping;
     title.font=[theme displayFontOfSize:16 weight:UIFontWeightBold];
     sub.font=[theme bodyFontOfSize:12 weight:UIFontWeightMedium];
     title.textColor=fg; sub.textColor=[fg colorWithAlphaComponent:.8];
@@ -1606,8 +1611,7 @@ static AVAudioPlayer *gMeow;
         } else if(weak.page) [weak openSub:row.titleText source:a.sender]; else if(row.onTap)row.onTap();
     }] forControlEvents:UIControlEventTouchUpInside];
     if(material){
-        tile.layer.maskedCorners=i%2 ? kCALayerMinXMinYCorner|kCALayerMaxXMaxYCorner|kCALayerMaxXMinYCorner :
-            kCALayerMinXMinYCorner|kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner;
+        tile.layer.cornerRadius=22+variant*4;
         UIView *disc=[UIView new];disc.translatesAutoresizingMaskIntoConstraints=NO;disc.userInteractionEnabled=NO;
         disc.layer.cornerRadius=27;disc.layer.cornerCurve=kCACornerCurveContinuous;
         disc.backgroundColor=[fg colorWithAlphaComponent:.11];
@@ -1616,14 +1620,22 @@ static AVAudioPlayer *gMeow;
         disc.transform=CGAffineTransformMakeRotation(.58);
         art.tintColor=[fg colorWithAlphaComponent:.58];art.transform=CGAffineTransformMakeScale(.55,.55);
     }else if(theme.design==CLDDesignTikTok){
-        tile.layer.cornerRadius=i%3==0?38:26;
+        tile.layer.cornerRadius=variant==0?24:variant==1?32:38;
         tile.layer.borderWidth=0;
-        if(i%3==0)tile.layer.maskedCorners=kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner|kCALayerMinXMaxYCorner;
-        if(i%3==1)tile.layer.maskedCorners=kCALayerMaxXMaxYCorner|kCALayerMaxXMinYCorner|kCALayerMinXMaxYCorner;
-        wash.backgroundColor=[theme.accentBright colorWithAlphaComponent:light?0:i%3==1?.16:.06];
-        title.font=[theme displayFontOfSize:i==0?20:17 weight:UIFontWeightHeavy];
-        art.tintColor=[fg colorWithAlphaComponent:.45];
-        art.transform=CGAffineTransformConcat(CGAffineTransformMakeScale(.69,.69),CGAffineTransformMakeTranslation(-10,10));
+        wash.backgroundColor=[theme.accentBright colorWithAlphaComponent:light?0:i%2?.13:.06];
+        title.font=[theme displayFontOfSize:self.subpage?16:18 weight:UIFontWeightHeavy];
+        art.tintColor=fg;
+        for(NSLayoutConstraint *constraint in tile.constraints){
+            if(constraint.firstItem!=art)continue;
+            if(constraint.firstAttribute==NSLayoutAttributeWidth)constraint.constant=36;
+            if(constraint.firstAttribute==NSLayoutAttributeTrailing)constraint.constant=-15;
+            if(constraint.firstAttribute==NSLayoutAttributeTop)constraint.constant=12;
+        }
+        art.transform=CGAffineTransformMakeScale(.79,.79);
+        UIView *badge=[UIView new];badge.translatesAutoresizingMaskIntoConstraints=NO;badge.userInteractionEnabled=NO;
+        badge.backgroundColor=[fg colorWithAlphaComponent:.12];badge.layer.cornerRadius=variant==1?14:22;
+        [tile insertSubview:badge belowSubview:art];
+        [NSLayoutConstraint activateConstraints:@[[badge.centerXAnchor constraintEqualToAnchor:art.centerXAnchor],[badge.centerYAnchor constraintEqualToAnchor:art.centerYAnchor],[badge.widthAnchor constraintEqualToConstant:44],[badge.heightAnchor constraintEqualToConstant:44],[labels.topAnchor constraintGreaterThanOrEqualToAnchor:badge.bottomAnchor constant:10]]];
     }
     [self utFloat:tile index:i];
     return tile;
@@ -2113,7 +2125,17 @@ static UIImage *CLDAaImage(UIFont *f) {
     CLDRowView *r = [[CLDRowView alloc] initWithSymbol:symbol title:title subtitle:nil trailing:CLDTrailingNone];
     NSInteger cur = MAX(0, MIN((NSInteger)labels.count - 1, [CLDSettings.shared integerForKey:key]));
     CLDSegments *seg = [[CLDSegments alloc] initWithLabels:labels chosen:cur];
-    seg.onPick = ^(NSInteger i) { [CLDSettings.shared setInteger:i forKey:key]; };
+    __weak typeof(self) weak=self;
+    seg.onPick = ^(NSInteger i) {
+        if([key isEqual:@"loader.style"])[CLDSettings.shared setBool:YES forKey:@"loader.unitytok"];
+        [CLDSettings.shared setInteger:i forKey:key];
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(!weak.viewIfLoaded.window)return;
+            CGPoint pos=weak.scroll.contentOffset;
+            [weak rebuild];[weak.view layoutIfNeeded];
+            [weak.scroll setContentOffset:pos animated:NO];
+        });
+    };
     r.below = seg;
     return r;
 }
@@ -2554,26 +2576,28 @@ static UIColor *CLDHexColor(NSString *h) {
             }
         }
         if(self.utGridEnabled && !self.utFunction){
-            // Preserve each native editor, toggle and preview at full width. Only disclosure rows navigate.
-            UIStackView *pair=nil;
-            NSUInteger index=0;
-            for(CLDRowView *r in mine){
-                if(!r.titleText.length || !r.disclosure || r.preview || !r.onTap){
-                    pair=nil;
-                    [self.stack addArrangedSubview:[self cardWithRows:@[r]]];
-                    continue;
-                }
-                if(!pair){
-                    pair=[UIStackView new];pair.spacing=10;
+            // Every ordinary function has a detail page with its original editor.
+            // Flush contiguous groups before full-width custom previews, never insert a spacer.
+            NSMutableArray<CLDRowView *> *tiles=[NSMutableArray array];
+            void (^flushTiles)(void)=^{
+                for(NSUInteger i=0;i<tiles.count;i+=2){
+                    UIStackView *pair=[UIStackView new];pair.spacing=8;
                     pair.distribution=UIStackViewDistributionFillEqually;
+                    for(NSUInteger j=i;j<MIN(tiles.count,i+2);j++){
+                        UIView *card=[self utTile:tiles[j] index:j];
+                        [pair addArrangedSubview:card];
+                    }
                     [self.stack addArrangedSubview:pair];
-                }else [pair.arrangedSubviews.lastObject removeFromSuperview];
-                UIView *card=[self utTile:r index:index++];
-                [pair addArrangedSubview:card];
-                [card.heightAnchor constraintGreaterThanOrEqualToAnchor:card.widthAnchor multiplier:1.13].active=YES;
-                if(pair.arrangedSubviews.count==1)[pair addArrangedSubview:[UIView new]];
-                else pair=nil;
+                }
+                [tiles removeAllObjects];
+            };
+            for(CLDRowView *r in mine){
+                if(!r.titleText.length || (!r.onTap && !r.onToggle) || (r.below && !r.disclosure)){
+                    flushTiles();
+                    [self.stack addArrangedSubview:[self cardWithRows:@[r]]];
+                }else [tiles addObject:r];
             }
+            flushTiles();
         }else if (mine.count) [self.stack addArrangedSubview:[self cardWithRows:mine]];
         return;
     }
@@ -3481,7 +3505,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     CLDRowView *newTabs = [self toggleRow:@"capsule" title:CLDL(@"Новые вкладки сверху") subtitle:CLDL(@"вкладки ленты на капсуле с бегущей подсветкой") key:@"topTabs.new"];
     [self addSection:CLDL(@"Оформление") rows:@[ [self groupRow:CLDL(@"Скрытие интерфейса")], takoRow, tabsRow, newTabs,
         [self groupRow:@"Кнопки ленты"],
-        [self toggleRow:@"eye" title:@"Прозрачный интерфейс" subtitle:@"Глаз в ленте переключает прозрачность на 70%" key:@"ut.eye"],
+        [self toggleRow:@"eye" title:@"Прозрачный интерфейс" subtitle:@"Кнопки и верхние вкладки становятся прозрачными на 85%" key:@"ut.eye"],
         [self toggleRow:@"eye.slash" title:@"Скрыть лайк" subtitle:@"На видео" key:@"ut.hideLike"],
         [self toggleRow:@"eye.slash" title:@"Скрыть комментарии" subtitle:@"На видео" key:@"ut.hideComment"],
         [self toggleRow:@"eye.slash" title:@"Скрыть избранное" subtitle:@"На видео" key:@"ut.hideCollect"],
@@ -3534,7 +3558,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self groupRow:CLDL(@"Движение")],
         [self toggleRow:@"wind" title:@"Парение карточек" subtitle:@"Лёгкое движение карточек сетки" key:@"settings.floatCards"],
         [self toggleRow:@"network" title:@"Задержка сети" subtitle:@"Время ответа UnityStore в настройках" key:@"ut.ping"],
-        [self fn:[self linkRow:@"circle.hexagongrid.fill" title:@"Фон настроек" subtitle:@"Фигуры Material 3" tap:^{}] key:nil options:@[
+        [self fn:[self linkRow:@"circle.hexagongrid.fill" title:@"Фон настроек" subtitle:@"Форма, оттенок и размер" tap:^{}] key:nil options:@[
         [self toggleRow:@"eye.slash" title:@"Скрыть фигуры" subtitle:@"В настройках" key:@"ut.noShapes"],
         [self choiceRow:@"star" title:@"Форма" key:@"ut.shape" labels:@[@"Авто",@"Цветок",@"Круг",@"Звезда"]],
         [self choiceRow:@"paintpalette" title:@"Оттенок" key:@"ut.tint" labels:@[@"Акцент",@"Мята",@"Сирень",@"Персик"]],
@@ -3583,9 +3607,9 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
             [self choiceRow:@"timer" title:@"Затухание" key:@"fun.blurDecay" labels:@[@"Плавное",@"Быстрое",@"Долгое"]]
         ]],
             [self toggleRow:@"cube" title:CLDL(@"Анимация загрузки")
-                 subtitle:CLDL(@"логотип UnityTok с вращающейся дугой") key:@"loader.unitytok"],
-        [self utLoaderSample],
+                 subtitle:CLDL(@"Кольцо, волна или вращающаяся фигура") key:@"loader.unitytok"],
         [self choiceRow:@"circle.dashed" title:@"Индикатор" key:@"loader.style" labels:@[@"Кольцо",@"Волна",@"Фигура"]],
+        [self utLoaderSample],
         pro, dots,
     ]];
     [self addSection:CLDL(@"Профиль") rows:@[
@@ -4791,7 +4815,11 @@ NSString *CLDUIDump(void) {
     return [r imageWithActions:^(__unused UIGraphicsImageRendererContext *c) {
         if(i==3){
             [acc setFill];[[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0,6,30,18) cornerRadius:9] fill];
-            [CLDTheme.shared.bg setFill];[[CLDShapes sparkPathInRect:CGRectMake(13,7.5,15,15) lobes:7 amplitude:.12] fill];return;
+            [CLDTheme.shared.bg setFill];[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(13,7.5,15,15)] fill];
+            UIBezierPath *tick=[UIBezierPath bezierPath];
+            [tick moveToPoint:CGPointMake(17,15)];[tick addLineToPoint:CGPointMake(19.5,17.4)];[tick addLineToPoint:CGPointMake(24,12.5)];
+            tick.lineWidth=1.8;tick.lineCapStyle=kCGLineCapRound;tick.lineJoinStyle=kCGLineJoinRound;[acc setStroke];[tick stroke];
+            return;
         }
         if (i == 1) {
             UIColor *ink = CLDTheme.shared.textPrimary;

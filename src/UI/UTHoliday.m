@@ -62,7 +62,12 @@ void UTDecorateTree(CALayer *tree, NSArray *entries, BOOL enabled) {
 }
 
 void UTSnowLike(UIView *view, CGPoint loc) {
-    if (UIAccessibilityIsReduceMotionEnabled()) return;
+    if(CLDPerfMode() || !view)return;
+    if(view.window){loc=[view convertPoint:loc toView:view.window];view=view.window;}
+    static CFTimeInterval previous;
+    CFTimeInterval now=CACurrentMediaTime();
+    if(now-previous<.18)return;
+    previous=now;
     UIImage *snow = [[UIImage systemImageNamed:@"snowflake"] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
     for (int i=0;i<12;i++) {
         CGFloat angle = i*M_PI/6, r = 62 + arc4random_uniform(48);

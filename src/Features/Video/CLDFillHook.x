@@ -63,10 +63,16 @@ static void CLDBandViews(id el, BOOL filling) {
 // On the widest phones (14/15/16 Pro Max, Plus: 428–440 pt) the right-hand buttons sat flush
 // with the screen edge (owner, 0.19). They move in a little; the touch areas move with them.
 // VERIFY ON DEVICE: owner's 14 Pro Max — no dump of it yet.
+extern void UTLayoutRail(UIView *rail);
 %hook TTKFeedRightInteractionStackView
+- (void)didMoveToWindow {
+    %orig;
+    UTLayoutRail((UIView *)self);
+}
 - (void)layoutSubviews {
     %orig;
     UIView *v = (UIView *)self;
+    UTLayoutRail(v);
     CGFloat w = v.window ? v.window.bounds.size.width : UIScreen.mainScreen.bounds.size.width;
     CGAffineTransform want = w >= 428 ? CGAffineTransformMakeTranslation(-8, 0) : CGAffineTransformIdentity;
     if (!CGAffineTransformEqualToTransform(v.transform, want) && (CGAffineTransformIsIdentity(v.transform) || v.transform.tx == -8))

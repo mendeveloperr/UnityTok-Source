@@ -56,20 +56,22 @@ static char utOriginalX, utPlacedX;
 static NSHashTable<UIView *> *utHeaders;
 
 static CGFloat UTNativeX(UIView *v) { return v.center.x; }
-static void UTMoveX(UIView *v, CGFloat dx) {
+static void UTPlacePart(UIView *v, CGFloat dx,CGFloat scale) {
     NSValue *last = objc_getAssociatedObject(v,&utPlacedX);
     CGAffineTransform native = v.transform;
     if (last && CGAffineTransformEqualToTransform(native,last.CGAffineTransformValue))
         native = [objc_getAssociatedObject(v,&utOriginalX) CGAffineTransformValue];
     CGAffineTransform placed = native;
+    placed=CGAffineTransformScale(placed,scale,scale);
     placed.tx += dx;
     if (!CGAffineTransformEqualToTransform(v.transform,placed)) {
         [UIView performWithoutAnimation:^{ v.transform = placed; }];
         [v.layer removeAnimationForKey:@"position"];
     }
-    objc_setAssociatedObject(v,&utOriginalX,dx ? [NSValue valueWithCGAffineTransform:native] : nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(v,&utPlacedX,dx ? [NSValue valueWithCGAffineTransform:placed] : nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(v,&utOriginalX,(dx || scale!=1) ? [NSValue valueWithCGAffineTransform:native] : nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(v,&utPlacedX,(dx || scale!=1) ? [NSValue valueWithCGAffineTransform:placed] : nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
+static void UTMoveX(UIView *v,CGFloat dx){UTPlacePart(v,dx,1);}
 static void CLDApplySide(id comp, UIView *header) {
     if (!utHeaders) utHeaders = [NSHashTable weakObjectsHashTable];
     [utHeaders addObject:header];
@@ -117,17 +119,41 @@ static void CLDApplySide(id comp, UIView *header) {
         while (side.superview && side.superview != header && side.superview.bounds.size.width<=side.bounds.size.width+12)
             side=side.superview;
         for (UIView *peer in side.superview.subviews) {
-            if (peer==side || peer.hidden || peer.bounds.size.width<90 || peer.bounds.size.width+side.bounds.size.width>side.superview.bounds.size.width+2) continue;
+            if (peer==side || !peer.userInteractionEnabled || peer.hidden || peer.bounds.size.width<90 || peer.bounds.size.width+side.bounds.size.width>side.superview.bounds.size.width+2) continue;
             if (fabs(peer.center.y-side.center.y) > MAX(peer.bounds.size.height,side.bounds.size.height)*.48) continue;
             if (!main || peer.bounds.size.width>main.bounds.size.width) main=peer;
         }
     }
     if (!side.superview || side.superview.bounds.size.width < 120) return;
+    static char surfaceKey;
+    UIView *surface=objc_getAssociatedObject(header,&surfaceKey);
+    BOOL modern=[CLDSettings.shared boolForKey:@"ut.profile"];
+    surface.hidden=!modern || !main;
     if (!want) { UTMoveX(side,0); if (main) UTMoveX(main,0); return; }
     CGFloat W=side.superview.bounds.size.width, sw=side.bounds.size.width;
     CGFloat sx=UTNativeX(side);
     if (W < sw+35) return;
     CGFloat mw = main.bounds.size.width;
+    if(modern && main && mw>40 && W>210){
+        CGFloat avatar=MIN(sw,MIN(86,W*.218));
+        CGFloat available=W-avatar-38;
+        CGFloat textScale=MIN(1,available/mw);
+        UTPlacePart(side,13+avatar*.5-sx,avatar/sw);
+        UTPlacePart(main,25+avatar+mw*textScale*.5-UTNativeX(main),textScale);
+        if(!surface){
+            surface=[UIView new];surface.userInteractionEnabled=NO;
+            surface.layer.cornerCurve=kCACornerCurveContinuous;
+            objc_setAssociatedObject(header,&surfaceKey,surface,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        UIView *parent=side.superview;
+        if(surface.superview!=parent)[parent insertSubview:surface atIndex:0];
+        CGRect unionBox=CGRectUnion(side.frame,main.frame);
+        surface.frame=CGRectMake(4,CGRectGetMinY(unionBox)-7,W-8,unionBox.size.height+14);
+        surface.layer.cornerRadius=MIN(32,surface.bounds.size.height*.32);
+        surface.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.115];
+        surface.hidden=NO;
+        return;
+    }
     CGFloat inset = MIN(16,MAX(0,(W-sw-mw-8)/2));
     CGFloat target = want==1 ? inset+sw/2 : W-inset-sw/2;
     UTMoveX(side,target-sx);
@@ -149,7 +175,7 @@ static void UTJoinBio(UIView *header, UIView *bar, UIView *base) {
     CGRect tab = [bar convertRect:bar.bounds toView:header];
     if (fabs(CGRectGetMidX(tab)-CGRectGetMidX(natural))>20) return;
     CGFloat gap = CGRectGetMinY(tab)-CGRectGetMaxY(natural);
-    BOOL joined = gap >= -6 && gap < 42 && CGRectGetMinY(tab) > natural.origin.y+12;
+    BOOL joined = ![CLDSettings.shared boolForKey:@"ut.profile"] && gap >= -6 && gap < 42 && CGRectGetMinY(tab) > natural.origin.y+12;
     if (joined) natural.size.height = CGRectGetMinY(tab)-natural.origin.y;
     plate.frame = natural;
     plate.layer.maskedCorners = joined ? (kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner) : 15;
@@ -231,7 +257,7 @@ static void CLDStyleButtons(UIView *container) {
         }
         if ([saved[@"n"] boolValue] && ![cur isEqual:mine]) fill.backgroundColor = mine;
         b.layer.cornerCurve = kCACornerCurveContinuous;
-        b.layer.cornerRadius = [CLDSettings.shared boolForKey:@"ut.profile"]?14:h/2;
+        b.layer.cornerRadius = h/2;
         if (fill != b) { fill.layer.cornerCurve = kCACornerCurveContinuous; fill.layer.cornerRadius = h / 2; }
         first = NO;
     }
@@ -299,7 +325,8 @@ static void CLDBioPlate(id comp, UIView *header) {
     plate.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     plate.layer.cornerRadius = MIN(UTCornerRadius(18), f.size.height*.42);
     UIColor *acc = CLDTheme.shared.accentBright;
-    plate.backgroundColor = [acc colorWithAlphaComponent:.10];
+    plate.backgroundColor = [acc colorWithAlphaComponent:[CLDSettings.shared boolForKey:@"ut.profile"]?.16:.10];
+    if([CLDSettings.shared boolForKey:@"ut.profile"])plate.layer.cornerRadius=MIN(26,f.size.height*.4);
     plate.layer.borderWidth = 0;
     objc_setAssociatedObject(plate,&utBaseBio,[NSValue valueWithCGRect:f],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     plate.hidden = NO;

@@ -1393,7 +1393,7 @@ extern void UTSnowLike(UIView *, CGPoint);
         NSMutableArray<CALayer *> *ls = [NSMutableArray array];
         for (UIView *s in view.subviews) if (![before containsObject:s] && ![s.layer.name hasPrefix:@"cld."]) [vs addObject:s];
         for (CALayer *l in view.layer.sublayers) if (![beforeL containsObject:l] && !l.delegate && ![l.name hasPrefix:@"cld."]) [ls addObject:l];
-        if (fly) {
+        if (fly && !vs.count && !ls.count) { CLDFlyHeart(view,loc); } else if (fly) {
             CLDFlyStock(view, loc, vs, ls);
         } else {
             // The duplicate burst of a double tap: hidden, so only one heart flies (back once TikTok is done with it).
@@ -1413,6 +1413,12 @@ extern void UTSnowLike(UIView *, CGPoint);
     // the fly-to-button heart are two choices of ONE setting (like.anim: 0 печенье, 1 летит в кнопку).
     // The morph used to run on every like regardless, so in fly mode both played — two hearts. The
     // morph now runs only in cookie mode; fly mode is handled by the digg hook below.
+    if(CLDPerfMode())return;
+    if([CLDSettings.shared integerForKey:@"like.anim"]==2){
+        UIView *heart=(UIView *)self;
+        UTSnowLike(heart,CGPointMake(CGRectGetMidX(heart.bounds),CGRectGetMidY(heart.bounds)));
+        return;
+    }
     if ([CLDSettings.shared integerForKey:@"like.anim"] != 0) return;
     @try { CLDPlayMorph((UIView *)self); } @catch (__unused NSException *e) {}
 }

@@ -2678,7 +2678,7 @@ static void CLDProfilePlate(UIViewController *vc) {
         CGFloat w=MAX(CGRectGetWidth([label convertRect:label.bounds toView:host]),[label sizeThatFits:CGSizeMake(500,40)].width);
         if(w>space){
             if(!shrunk){shrunk=[NSHashTable weakObjectsHashTable];objc_setAssociatedObject(vc,kPlateShrunkKey,shrunk,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
-            CGFloat scale=MAX(.63,space/w);
+            CGFloat scale=MIN(1,space/w);
             label.transform=CGAffineTransformMakeScale(scale,scale);
             [shrunk addObject:label];
         }
@@ -2694,8 +2694,8 @@ static void CLDProfilePlate(UIViewController *vc) {
             [plate addSubview:card];
         }
         card.frame=CGRectMake(edges[col]+2,0,edges[col+1]-edges[col]-4,plate.bounds.size.height);
-        card.layer.cornerRadius=MIN(20,plate.bounds.size.height*.43);
-        card.layer.maskedCorners=col==1?15:col==0?(kCALayerMinXMinYCorner|kCALayerMinXMaxYCorner):(kCALayerMaxXMinYCorner|kCALayerMaxXMaxYCorner);
+        card.layer.cornerRadius=MIN(16,plate.bounds.size.height*.35);
+        card.layer.maskedCorners=15;
         card.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:col==1?.22:.13];
     }
     plate.hidden = NO;

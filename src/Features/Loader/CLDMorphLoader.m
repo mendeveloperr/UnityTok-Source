@@ -10,6 +10,7 @@
     NSArray<CAShapeLayer *> *_faces;
     CAShapeLayer *_orbit;
     BOOL _active;
+    NSInteger _style;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -70,16 +71,22 @@
     for(int i=0;i<2;i++){
         [path addArcWithCenter:center radius:size*.44 startAngle:-M_PI_2 endAngle:M_PI*1.5 clockwise:YES];
     }
-    NSInteger mode=[CLDSettings.shared integerForKey:@"loader.style"];
-    if(mode){
+    _style=[CLDSettings.shared integerForKey:@"loader.style"];
+    if(_style<0 || _style>2)_style=0;
+    for(CAShapeLayer *face in _faces)face.hidden=_style==1;
+    _orbit.transform=CATransform3DIdentity;
+    _orbit.lineJoin=kCALineJoinRound;
+    if(_style==2){
         path=[UIBezierPath bezierPath];
-        for(int i=0;i<=240;i++){
-            CGFloat a=i*M_PI/60, radius=size*(.43+.05*sin(a*(mode==1?12:6)));
+        for(int i=0;i<180;i++){
+            CGFloat a=i*M_PI/90, radius=size*(.408+.046*cos(7*a));
             CGPoint p=CGPointMake(center.x+radius*cos(a),center.y+radius*sin(a));
             if(i)[path addLineToPoint:p];else [path moveToPoint:p];
         }
+        [path closePath];
     }
     _orbit.path=path.CGPath;
+    [self unityTokFrame:CACurrentMediaTime()];
     [CATransaction commit];
     [self refreshColor];
 }
@@ -94,12 +101,29 @@
 
 - (void)unityTokFrame:(CFTimeInterval)time {
     CGFloat phase=fmod(time,1.15)/1.15;
+    if(_style==1){
+        CGFloat size=MIN(self.bounds.size.width,self.bounds.size.height);
+        UIBezierPath *wave=[UIBezierPath bezierPath];
+        for(int j=0;j<=64;j++){
+            CGFloat x=j/64.;
+            CGPoint p=CGPointMake(CGRectGetMidX(_orbit.bounds)+size*.89*(x-.5),CGRectGetMidY(_orbit.bounds)+size*.16*sin(2*M_PI*(2*x-phase))*sin(M_PI*x));
+            if(j)[wave addLineToPoint:p];else [wave moveToPoint:p];
+        }
+        _orbit.path=wave.CGPath;_orbit.strokeStart=0;_orbit.strokeEnd=1;
+        return;
+    }
+    if(_style==2){
+        _orbit.strokeStart=0;_orbit.strokeEnd=1;
+        _orbit.transform=CATransform3DMakeRotation(phase*2*M_PI,0,0,1);
+    }else{
     _orbit.strokeStart=phase*.5;
     _orbit.strokeEnd=phase*.5+.15+.04*sin(phase*2*M_PI);
+    }
     for (NSUInteger i=0;i<_faces.count;i++)
         _faces[i].opacity=.84+.16*cos(phase*2*M_PI-i*2*M_PI/3);
 }
 - (void)utLoaderState:(NSNotification *)note {
+    [self setNeedsLayout];
     BOOL active=_active && !CLDPerfMode() && self.window && ![note.name isEqualToString:UIApplicationWillResignActiveNotification] &&
         UIApplication.sharedApplication.applicationState!=UIApplicationStateBackground;
     [UnityTokMotion observe:self active:active];

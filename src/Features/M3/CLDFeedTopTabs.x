@@ -186,10 +186,12 @@ static UIView *CLDFindUnderline(UIView *root, CGRect titles, UIView *draw, int d
 // live INSIDE the scrolling row, in its content coordinates, under the titles: they scroll with the titles
 // by themselves, and the pill is always the chosen tab's rect. Only the feature switch removes them.
 
+extern void UTRegisterFeedTop(UIView *host);
 static void CLDStyleTopTabs(UIView *host) {
     if (!host.window) return;
     if(utUnderline){utUnderline.layer.opacity=utOriginalOpacity;utUnderline=nil;}
     gLabelHost = host;
+    UTRegisterFeedTop(host);
     static char opacity;
     NSNumber *prior=objc_getAssociatedObject(host,&opacity);
     if([CLDSettings.shared boolForKey:@"feed.simple"] && host.bounds.size.height<160){
@@ -455,7 +457,7 @@ static void CLDScheduleTopTabs(UIView *host) {
 
 // Where the tabs live: the label's container two to four levels up (the row of tabs).
 static void CLDTopTabsFromLabel(UILabel *l) {
-    if (gInTopTabs || !CLDTopTabsOn() || !l.window || !CLDIsTopTabTitle(l.text)) return;
+    if (gInTopTabs || !l.window || !CLDIsTopTabTitle(l.text)) return;
     CGRect r = [l convertRect:l.bounds toView:nil];
     if (CGRectGetMinY(r) > 140) return;   // the top bar only
     gInTopTabs = YES;
@@ -476,7 +478,7 @@ static void CLDTopTabsFromLabel(UILabel *l) {
             }
             level = next;
         }
-        if (n >= 2) { CLDScheduleTopTabs(host); break; }
+        if (n >= 2) { UTRegisterFeedTop(host); if(CLDTopTabsOn())CLDScheduleTopTabs(host); break; }
     }
     gInTopTabs = NO;
 }
@@ -504,7 +506,7 @@ static void CLDTopTabsFromLabel(UILabel *l) {
 
 static void CLDTopTabsInstall(void) {
     static BOOL inited = NO;
-    if (inited || !gTopOn) return;
+    if (inited || (!gTopOn && ![CLDSettings.shared boolForKey:@"ut.eye"])) return;
     inited = YES;
     %init(TopTabs);
 }

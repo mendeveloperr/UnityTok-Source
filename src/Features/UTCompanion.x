@@ -98,6 +98,102 @@ static void UTUpdates(void){
 }
 static NSMapTable *utSimpleViews;
 static BOOL utDim;
+static NSHashTable<UIView *> *utRails,*utTops;
+static char utRailOffset,utRailAlpha,utDimAlpha;
+static BOOL UTDimEnabled(void){
+    return [CLDSettings.shared boolForKey:@"ut.eye"] && [NSUserDefaults.standardUserDefaults boolForKey:@"unitytok.eye.active"];
+}
+static void UTDimView(UIView *v,BOOL on){
+    NSNumber *prior=objc_getAssociatedObject(v,&utDimAlpha);
+    if(on && !prior && v.alpha>.01){
+        prior=@(v.alpha);
+        objc_setAssociatedObject(v,&utDimAlpha,prior,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if(!prior)return;
+    CGFloat alpha=prior.doubleValue*(on?.15:1);
+    if(fabs(v.alpha-alpha)>.001)v.alpha=alpha;
+    if(!on)objc_setAssociatedObject(v,&utDimAlpha,nil,OBJC_ASSOCIATION_ASSIGN);
+}
+void UTRegisterFeedTop(UIView *host){
+    if(!host || host.bounds.size.height>160)return;
+    if(!utTops)utTops=[NSHashTable weakObjectsHashTable];
+    [utTops addObject:host];
+    UTDimView(host,UTDimEnabled() && host.window);
+}
+static NSInteger UTRailRole(UIView *slot){
+    NSMutableArray *q=[NSMutableArray arrayWithObject:slot];
+    for(NSUInteger i=0;i<q.count && i<32;i++){
+        UIView *v=q[i];
+        NSString *asset=[v respondsToSelector:NSSelectorFromString(@"imageNameString")]?CLDSafeKV(v,@"imageNameString"):nil;
+        NSString *s=[NSString stringWithFormat:@"%@ %@ %@ %@",NSStringFromClass(v.class),v.accessibilityIdentifier?:@"",v.accessibilityLabel?:@"",asset?:@""].lowercaseString;
+        if([s containsString:@"avatar"]||[s containsString:@"аватар"])return 1;
+        if([s containsString:@"like"]||[s containsString:@"digg"]||[s containsString:@"нравит"]||[s containsString:@"лайк"])return 2;
+        if([s containsString:@"comment"]||[s containsString:@"коммент"])return 3;
+        if([s containsString:@"collectbutton"]||[s containsString:@"_collect"]||[s containsString:@"favorite"]||[s containsString:@"bookmark"]||[s containsString:@"избран"]||[s containsString:@"сохран"])return 4;
+        if([s containsString:@"share"]||[s containsString:@"поделит"])return 5;
+        [q addObjectsFromArray:v.subviews];
+    }
+    return 0;
+}
+static void UTCompactRail(UIView *parent,NSUInteger mask,int depth){
+    NSMutableArray<UIView *> *slots=[NSMutableArray array];
+    for(UIView *v in parent.subviews){
+        NSNumber *prior=objc_getAssociatedObject(v,&utRailAlpha);
+        if(prior){
+            if(v.alpha<.01)v.alpha=prior.doubleValue;
+            objc_setAssociatedObject(v,&utRailAlpha,nil,OBJC_ASSOCIATION_ASSIGN);
+        }
+        NSNumber *delta=objc_getAssociatedObject(v,&utRailOffset);
+        if(delta){
+            CGAffineTransform a=v.transform;
+            if(fabs(a.ty-delta.doubleValue)<.01){a.ty=0;v.transform=a;}
+            objc_setAssociatedObject(v,&utRailOffset,nil,OBJC_ASSOCIATION_ASSIGN);
+        }
+        if(depth && v.bounds.size.height>105){UTCompactRail(v,mask,depth-1);continue;}
+        if(!mask || v.hidden || v.alpha<.01 || v.bounds.size.height<23 || v.bounds.size.height>105 || v.bounds.size.width<20)continue;
+        [slots addObject:v];
+    }
+    [slots sortUsingComparator:^NSComparisonResult(UIView *a,UIView *b){
+        return [@(a.center.y) compare:@(b.center.y)];
+    }];
+    NSMutableArray *roles=[NSMutableArray array];
+    for(UIView *v in slots)[roles addObject:@(UTRailRole(v))];
+    BOOL standard=slots.count>=5 && slots.count<=7 && [roles[0] integerValue]==1 && [roles[1] integerValue]==2;
+    for(NSUInteger i=2;i<MIN(slots.count,5);i++)if([roles[i] integerValue] && [roles[i] integerValue]!=i+1)standard=NO;
+    CGFloat shift=0;
+    for(NSInteger j=(NSInteger)slots.count-1;j>=0;j--){
+        UIView *v=slots[j];
+        NSInteger role=[roles[j] integerValue];
+        if(!role && standard && j<5)role=j+1;
+        if(mask & (1u<<role)){
+            objc_setAssociatedObject(v,&utRailAlpha,@(v.alpha),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            v.alpha=0;
+            if(j>0)shift+=MAX(0,v.center.y-slots[j-1].center.y);
+        }else if(shift>0 && fabs(v.transform.ty)<.01){
+            CGAffineTransform a=v.transform;a.ty=shift;v.transform=a;
+            objc_setAssociatedObject(v,&utRailOffset,@(shift),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+}
+void UTLayoutRail(UIView *rail){
+    if(!utRails)utRails=[NSHashTable weakObjectsHashTable];
+    [utRails addObject:rail];
+    CLDSettings *s=CLDSettings.shared;
+    NSUInteger mask=([s boolForKey:@"feed.simple"]||[s boolForKey:@"ut.hideAvatar"])?2:0;
+    if([s boolForKey:@"ut.hideLike"])mask|=4;
+    if([s boolForKey:@"ut.hideComment"])mask|=8;
+    if([s boolForKey:@"ut.hideCollect"])mask|=16;
+    if([s boolForKey:@"ut.hideShare"])mask|=32;
+    static char busy,wasCompact;
+    if(objc_getAssociatedObject(rail,&busy))return;
+    objc_setAssociatedObject(rail,&busy,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [UIView performWithoutAnimation:^{
+        UTDimView(rail,rail.window && UTDimEnabled());
+        if(mask || objc_getAssociatedObject(rail,&wasCompact))UTCompactRail(rail,rail.window?mask:0,3);
+        objc_setAssociatedObject(rail,&wasCompact,mask?@YES:nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }];
+    objc_setAssociatedObject(rail,&busy,nil,OBJC_ASSOCIATION_ASSIGN);
+}
 static UIButton *utEye;
 static __weak UIView *utEyeRoot;
 static void UTSimple(UIView *root){
@@ -105,13 +201,14 @@ static void UTSimple(UIView *root){
     BOOL simple=[prefs boolForKey:@"feed.simple"];
     utEyeRoot=root; BOOL eye=root.window && [prefs boolForKey:@"ut.eye"];
 
-    if(!eye){[utEye removeFromSuperview];utEye=nil;utDim=NO;}
+    utDim=eye && UTDimEnabled();
+    if(!eye){[utEye removeFromSuperview];utEye=nil;}
     else {
         if(!utEye){
             utEye=[UIButton buttonWithType:UIButtonTypeSystem];
             utEye.tintColor=UIColor.whiteColor;utEye.backgroundColor=UIColor.clearColor;utEye.layer.shadowOpacity=.85;utEye.layer.shadowRadius=3;utEye.layer.shadowOffset=CGSizeZero;
-            utEye.layer.cornerRadius=19;utEye.accessibilityLabel=@"Прозрачность кнопок";
-            [utEye addAction:[UIAction actionWithHandler:^(UIAction *a){if(![CLDSettings.shared boolForKey:@"ut.eye"]||!utEyeRoot.window)return;utDim=!utDim;UTSimple(utEyeRoot);}] forControlEvents:UIControlEventTouchUpInside];
+            utEye.layer.cornerRadius=22;utEye.accessibilityLabel=@"Прозрачность кнопок";
+            [utEye addAction:[UIAction actionWithHandler:^(UIAction *a){if(![CLDSettings.shared boolForKey:@"ut.eye"]||!utEyeRoot.window)return;[NSUserDefaults.standardUserDefaults setBool:!utDim forKey:@"unitytok.eye.active"];UTSimple(utEyeRoot);}] forControlEvents:UIControlEventTouchUpInside];
         }
         UIWindow *window=root.window;
         if(utEye.superview!=window)[window addSubview:utEye];
@@ -120,11 +217,14 @@ static void UTSimple(UIView *root){
         NSValue *anchor=objc_getAssociatedObject(window,sel_registerName("utExpressiveTabsCenter"));
         if(anchor && fabs(anchor.CGPointValue.y-y)<22)y=anchor.CGPointValue.y;
         utEye.frame=CGRectMake(window.safeAreaInsets.left+6,y-22,44,44);
-        utEye.accessibilityValue=utDim?@"30%":@"100%";
+        utEye.backgroundColor=[CLDTheme.shared.surface colorWithAlphaComponent:.95];
+        utEye.accessibilityValue=utDim?@"15%":@"100%";
         [utEye setImage:[UIImage systemImageNamed:utDim?@"eye.slash":@"eye"] forState:UIControlStateNormal];
     }
     for(UIView *v in utSimpleViews)v.alpha=[[utSimpleViews objectForKey:v] doubleValue];
     [utSimpleViews removeAllObjects];
+    for(UIView *bar in utTops.allObjects)UTDimView(bar,utDim && bar.window==root.window);
+    for(UIView *rail in utRails.allObjects)UTLayoutRail(rail);
     if(!root)return;
     BOOL like=[prefs boolForKey:@"ut.hideLike"],comment=[prefs boolForKey:@"ut.hideComment"],save=[prefs boolForKey:@"ut.hideCollect"],share=[prefs boolForKey:@"ut.hideShare"],avatar=[prefs boolForKey:@"ut.hideAvatar"];
     if(!(simple||like||comment||save||share||avatar||utDim))return;
@@ -139,16 +239,17 @@ static void UTSimple(UIView *root){
     for(NSUInteger i=0;i<q.count && i<900;i++){
         UIView *v=q[i];NSString *name=NSStringFromClass(v.class);
         if(v.hidden || v.alpha<.01 || v==utEye || !v.window)continue;
-        BOOL right=[name containsString:@"FeedRightInteraction"]||[name containsString:@"PlayInteractionRight"];
+
+        if([utRails containsObject:v] || [utTops containsObject:v])continue;
         BOOL top=[name containsString:@"SearchButton"]||[name containsString:@"LiveButton"];
         BOOL action=[name containsString:@"Interaction"]||[name containsString:@"Button"];
         BOOL hide=((simple||avatar)&&[name containsString:@"PlayInteractionUserAvatar"])||
         (simple&&([name containsString:@"PlayInteractionMusic"]||[name containsString:@"MusicTitle"]||[name containsString:@"MusicMarquee"]))||
         (action&&((like&&([name containsString:@"Digg"]||[name containsString:@"Like"]))||(comment&&[name containsString:@"Comment"])||(save&&([name containsString:@"Collect"]||[name containsString:@"Favorite"]))||(share&&[name containsString:@"Share"])));
-        BOOL fade=utDim&&(right||top||([v isKindOfClass:UIControl.class] && v.bounds.size.height<100)||[name containsString:@"TabBar"]||[name containsString:@"InteractionButton"]);
+        BOOL fade=utDim&&(top||([v isKindOfClass:UIControl.class] && v.bounds.size.height<100)||[name containsString:@"TabBar"]||[name containsString:@"InteractionButton"]);
         if([utSimpleViews objectForKey:v])continue;
         if(fade)for(UIView *a=v.superview;a && a!=root;a=a.superview)if([utSimpleViews objectForKey:a]){fade=NO;break;}
-        if(hide||fade){[utSimpleViews setObject:@(v.alpha) forKey:v];v.alpha=hide?0:v.alpha*.3;}
+        if(hide||fade){[utSimpleViews setObject:@(v.alpha) forKey:v];v.alpha=hide?0:v.alpha*.15;}
         if(!hide && q.count<900)[q addObjectsFromArray:v.subviews];
     }
 }
@@ -287,7 +388,7 @@ static void UTProgress(UIViewController *vc){
     static CFTimeInterval painted;
     last=CACurrentMediaTime();
     id video=CLDSafeKV(vc,@"currentPlayingAweme")?:CLDSafeKV(vc,@"currentAweme");
-    if(previousRoot!=vc.view || video!=previousVideo || last-painted>4 || utDim){
+    if(previousRoot!=vc.view || video!=previousVideo || last-painted>4){
         previousVideo=video;previousRoot=vc.view;painted=last;
         UTSimple(vc.view);
     }
@@ -581,6 +682,11 @@ static void UT8Fly(UIViewController *profile){
 %ctor {
     if(CLDModDisabled())return;
     %init;
+    [NSNotificationCenter.defaultCenter addObserverForName:CLDSettingsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){
+        if(![CLDSettings.shared boolForKey:@"ut.eye"])[NSUserDefaults.standardUserDefaults removeObjectForKey:@"unitytok.eye.active"];
+        for(UIView *rail in utRails.allObjects)[rail setNeedsLayout];
+        if(utFeedHost.viewIfLoaded.window && !utFeedHost.presentedViewController)UTSimple(utFeedHost.view);
+    }];
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidFinishLaunchingNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){
         dispatch_async(dispatch_get_main_queue(),^{
             if(![CLDSettings.shared boolForKey:@"feed.fastStart"] || NSProcessInfo.processInfo.lowPowerModeEnabled || UIApplication.sharedApplication.applicationState==UIApplicationStateBackground)return;

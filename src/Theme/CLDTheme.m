@@ -229,8 +229,11 @@ static BOOL CLDAppearanceLight(void) {
 + (NSString *)styled:(NSString *)text {
     if (![text isKindOfClass:NSString.class] || CLDDesignNow() == CLDDesignMaterial) return text;
     NSString *name = CLDTheme.shared.designName;
-    for (NSString *m in @[@"Material 3", @"Material You", @"Material", @"M3"])
-        text = [text stringByReplacingOccurrencesOfString:m withString:name];
+    if([text containsString:name])return text;
+    static NSRegularExpression *terms;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{terms=[NSRegularExpression regularExpressionWithPattern:@"Material 3 Expressive|Material 3|Material You|Material|M3" options:0 error:nil];});
+    text=[terms stringByReplacingMatchesInString:text options:0 range:NSMakeRange(0,text.length) withTemplate:name];
     return text;
 }
 
@@ -254,16 +257,21 @@ static BOOL CLDAppearanceLight(void) {
 
 // Nothing UI: black / white and greys only (the accent still colours TikTok — «Цвета TikTok под акцент»).
 // Liquid Glass: translucent whites over the page; the glass itself is a material (CLDSurfaceView).
-- (UIColor *)bg { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [UIColor colorWithWhite:.055 alpha:1];
+- (UIColor *)utTone:(CGFloat)level {
+    CGFloat h=0,s=0,b=0,a=1;
+    [self.accentBright getHue:&h saturation:&s brightness:&b alpha:&a];
+    return [UIColor colorWithHue:h saturation:MIN(.24,s*.34) brightness:level alpha:1];
+}
+- (UIColor *)bg { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [self utTone:.065];
     if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0xF2F2F2 : 0x000000];
     return [CLDTheme colorFromHex:TokensFor(self.accent).bg0];
 }
-- (UIColor *)surface { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [UIColor colorWithWhite:.115 alpha:1];
+- (UIColor *)surface { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [self utTone:.145];
     if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0xFFFFFF : 0x0F0F0F];
     if (CLDDesignNow() == CLDDesignGlass) return [UIColor colorWithWhite:1 alpha:0.07];
     return [CLDTheme colorFromHex:TokensFor(self.accent).surface];
 }
-- (UIColor *)surface2 { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [UIColor colorWithWhite:.17 alpha:1];
+- (UIColor *)surface2 { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [self utTone:.205];
     if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0xE8E8E8 : 0x1C1C1C];
     if (CLDDesignNow() == CLDDesignGlass) return [UIColor colorWithWhite:1 alpha:0.11];
     return [CLDTheme colorFromHex:TokensFor(self.accent).surface2];
