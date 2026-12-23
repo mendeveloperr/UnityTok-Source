@@ -2,7 +2,7 @@
 #import "UTFeedOptions.h"
 
 static inline NSArray<NSString *> *UTScrollNames(void) {
-    return @[@"Без эффекта", @"По теме", @"Material 3", @"Nothing UI", @"Куб", @"Глубина", @"Стопка", @"Отдаление", @"Наклон", @"Затухание"];
+    return @[@"Без эффекта", @"По теме", @"Material Old", @"Nothing UI", @"Куб", @"Глубина", @"Стопка", @"Отдаление", @"Наклон", @"Затухание"];
 }
 
 static inline NSInteger UTScrollStyle(NSInteger selection) {

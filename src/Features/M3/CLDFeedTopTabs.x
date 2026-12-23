@@ -366,6 +366,7 @@ static void CLDStyleTopTabs(UIView *host) {
         capsule.borderColor=[th.accentBright colorWithAlphaComponent:.28].CGColor;
         capsule.cornerRadius=MIN(17,h/2); pill.cornerRadius=MIN(14,(h-6)/2);
     }
+    if(draw.window)objc_setAssociatedObject(draw.window,sel_registerName("utTabsFrame"),[NSValue valueWithCGRect:[draw convertRect:cap toView:draw.window]],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if(draw.window)objc_setAssociatedObject(draw.window,sel_registerName("utExpressiveTabsCenter"),[NSValue valueWithCGPoint:[draw convertPoint:CGPointMake(CGRectGetMidX(cap),CGRectGetMidY(cap)) toView:draw.window]],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (th.design==CLDDesignTikTok) {
         capsule.backgroundColor=[th.surface colorWithAlphaComponent:.95].CGColor;

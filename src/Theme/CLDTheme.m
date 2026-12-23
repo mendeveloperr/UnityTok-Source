@@ -145,10 +145,10 @@ static BOOL CLDAppearanceLight(void) {
 - (NSString *)designName {
     if (self.winter) return @"NewYear UI";
     switch (CLDDesignNow()) {
-        case CLDDesignTikTok: return @"Material 3 Expressive";
+        case CLDDesignTikTok: return @"Material New";
         case CLDDesignGlass: return @"Liquid Glass";
         case CLDDesignNothing: return @"Nothing UI";
-        default: return @"Material 3";
+        default: return @"Material Old";
     }
 }
 - (BOOL)nothingLight { return CLDDesignNow() == CLDDesignNothing && CLDAppearanceLight(); }
@@ -226,7 +226,7 @@ static BOOL CLDAppearanceLight(void) {
 }
 
 + (NSString *)styled:(NSString *)text {
-    if (![text isKindOfClass:NSString.class] || CLDDesignNow() == CLDDesignMaterial) return text;
+    if (![text isKindOfClass:NSString.class] || [text containsString:@"Material New"] || [text containsString:@"Material Old"]) return text;
     NSString *name = CLDTheme.shared.designName;
     if([text containsString:name])return text;
     static NSRegularExpression *terms;

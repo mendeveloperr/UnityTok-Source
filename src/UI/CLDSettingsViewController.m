@@ -117,6 +117,147 @@ static UIImage *CLDGradSwatch(uint32_t a, uint32_t b) {
 static const NSInteger kGrantedPage = 25;
 
 BOOL CLDDeviceHas120Hz(void);
+static char utQuickKey,utChildrenKey;
+static NSString *const UTQuickOrder=@"ut.quick.order";
+static NSArray<NSString *> *UTQuickDefaults(void){
+    return @[@"feature.ghost",@"feature.streak",@"feature.keepDeleted",@"feature.konata"];
+}
+static NSArray<NSString *> *UTOrderedKeys(NSDictionary *catalog){
+    id stored=[CLDSettings.shared objectForKey:UTQuickOrder];
+    NSMutableOrderedSet *result=[NSMutableOrderedSet orderedSet];
+    for(id key in [stored isKindOfClass:NSArray.class]?stored:UTQuickDefaults())
+        if([key isKindOfClass:NSString.class] && catalog[key])[result addObject:key];
+    return result.array;
+}
+@interface UTQuickEditor : UITableViewController
+@property(nonatomic,copy) NSDictionary<NSString *,CLDRowView *> *catalog;
+@property(nonatomic,strong) NSMutableArray<NSString *> *selected;
+@property(nonatomic,strong) NSMutableArray<NSString *> *available;
+@property(nonatomic,copy) void (^saved)(void);
+@end
+@implementation UTQuickEditor
+- (void)sortAvailable {
+    _available=[_catalog.allKeys mutableCopy];
+    [_available removeObjectsInArray:_selected];
+    [_available sortUsingComparator:^NSComparisonResult(NSString *a,NSString *b){
+        return [self.catalog[a].titleText localizedCaseInsensitiveCompare:self.catalog[b].titleText];
+    }];
+}
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title=@"Быстрые функции";
+    _selected=[UTOrderedKeys(_catalog) mutableCopy];
+    [self sortAvailable];
+    self.view.backgroundColor=CLDTheme.shared.bg;
+    self.navigationController.navigationBar.tintColor=CLDTheme.shared.accentBright;
+    self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(save)];
+    self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"Сбросить" style:UIBarButtonItemStylePlain target:self action:@selector(resetOrder)];
+    self.tableView.rowHeight=UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight=56;
+    self.tableView.allowsSelectionDuringEditing=YES;
+    [self setEditing:YES animated:NO];
+}
+- (void)resetOrder {
+    [_selected removeAllObjects];
+    for(NSString *key in UTQuickDefaults())if(_catalog[key])[_selected addObject:key];
+    [self sortAvailable];[self.tableView reloadData];
+}
+- (void)save {
+    [CLDSettings.shared setObject:[_selected copy] forKey:UTQuickOrder];
+    [self dismissViewControllerAnimated:YES completion:self.saved];
+}
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return section?_available.count:_selected.count; }
+- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section { return section?@"Доступные":@"На главной"; }
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    return section?nil:@"Потяни за полоски справа, чтобы поменять порядок. Нажми на строку, чтобы добавить или убрать функцию. Нажми «Готово», чтобы сохранить.";
+}
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)index {
+    UITableViewCell *cell=[tableView dequeueReusableCellWithIdentifier:@"quick"];
+    if(!cell)cell=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"quick"];
+    CLDRowView *row=_catalog[(index.section?_available:_selected)[index.row]];
+    UIListContentConfiguration *content=[cell defaultContentConfiguration];
+    content.text=row.titleText;content.textProperties.numberOfLines=0;
+    content.textProperties.color=CLDTheme.shared.textPrimary;
+    content.textProperties.font=[CLDTheme.shared bodyFontOfSize:16 weight:UIFontWeightSemibold];
+    content.image=[UIImage systemImageNamed:row.symbolName?:@"circle"];
+    content.imageProperties.tintColor=CLDTheme.shared.accentBright;
+    cell.contentConfiguration=content;cell.backgroundColor=CLDTheme.shared.surface;
+    cell.showsReorderControl=index.section==0;
+    return cell;
+}
+- (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)path {return path.section==0;}
+- (NSIndexPath *)tableView:(UITableView *)tableView targetIndexPathForMoveFromRowAtIndexPath:(NSIndexPath *)source toProposedIndexPath:(NSIndexPath *)dest {
+    return dest.section?[NSIndexPath indexPathForRow:_selected.count-1 inSection:0]:dest;
+}
+- (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)source toIndexPath:(NSIndexPath *)dest {
+    NSString *key=_selected[source.row];[_selected removeObjectAtIndex:source.row];[_selected insertObject:key atIndex:dest.row];
+}
+- (UITableViewCellEditingStyle)tableView:(UITableView *)tableView editingStyleForRowAtIndexPath:(NSIndexPath *)index {
+    return index.section?UITableViewCellEditingStyleInsert:UITableViewCellEditingStyleDelete;
+}
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)index {
+    if(index.section)[_selected addObject:_available[index.row]];
+    else [_selected removeObjectAtIndex:index.row];
+    [self sortAvailable];[tableView reloadData];
+}
+- (void)tableView:(UITableView *)tableView commitEditingStyle:(UITableViewCellEditingStyle)style forRowAtIndexPath:(NSIndexPath *)index {
+    [self tableView:tableView didSelectRowAtIndexPath:index];
+}
+@end
+
+// One moving period, drawn once. The compositor translates it without a per-frame timer.
+@interface UTPanelWave : UIView
+@end
+@implementation UTPanelWave
++ (Class)layerClass {return CAShapeLayer.class;}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CAShapeLayer *line=(CAShapeLayer *)self.layer;
+    CGFloat period=38;
+    UIBezierPath *path=[UIBezierPath bezierPath];
+    for(int i=0;i<=(int)ceil(self.bounds.size.width+period);i++){
+        CGPoint p=CGPointMake(i,5+2.25*sin(2*M_PI*i/period));
+        if(i)[path addLineToPoint:p];else [path moveToPoint:p];
+    }
+    line.path=path.CGPath;line.fillColor=nil;line.strokeColor=self.tintColor.CGColor;line.lineWidth=1.65;
+    if(self.window && !CLDSettings.shared.perfMode && !UIAccessibilityIsReduceMotionEnabled() && ![line animationForKey:@"ut.wave"]){
+        CABasicAnimation *motion=[CABasicAnimation animationWithKeyPath:@"transform.translation.x"];
+        motion.fromValue=@0;motion.toValue=@(-period);motion.duration=2.35;motion.repeatCount=HUGE_VALF;
+        motion.timingFunction=[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+        [line addAnimation:motion forKey:@"ut.wave"];
+    }
+}
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if(self.window)[self setNeedsLayout];else [self.layer removeAnimationForKey:@"ut.wave"];
+}
+@end
+static UTPanelWave *UTAddWave(UIView *panel, UIColor *color){
+    panel.clipsToBounds=YES;
+    UTPanelWave *wave=[UTPanelWave new];wave.userInteractionEnabled=NO;
+    wave.translatesAutoresizingMaskIntoConstraints=NO;wave.tintColor=color;
+    [panel insertSubview:wave atIndex:0];
+    [NSLayoutConstraint activateConstraints:@[
+        [wave.leadingAnchor constraintEqualToAnchor:panel.leadingAnchor],
+        [wave.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor],
+        [wave.heightAnchor constraintEqualToConstant:10],
+        [wave.bottomAnchor constraintEqualToAnchor:panel.bottomAnchor constant:-1]]];
+    return wave;
+}
+
+static UIColor *UTPanelTone(CGFloat amount) {
+    UIColor *accent=CLDTheme.shared.accentBright, *base=CLDTheme.shared.surface;
+    CGFloat r=0,g=0,bl=0,x=0,y=0,z=0;
+    [base getRed:&r green:&g blue:&bl alpha:NULL];
+    [accent getRed:&x green:&y blue:&z alpha:NULL];
+    return [UIColor colorWithRed:r+(x-r)*amount green:g+(y-g)*amount blue:bl+(z-bl)*amount alpha:1];
+}
+static UIColor *UTPanelInk(UIColor *tone) {
+    CGFloat r=0,g=0,b=0;
+    [tone getRed:&r green:&g blue:&b alpha:NULL];
+    return r*.213+g*.715+b*.072>.53 ? [UIColor colorWithRed:r*.13 green:g*.13 blue:b*.13 alpha:1] : UIColor.whiteColor;
+}
 @interface CLDSettingsViewController () <UIDocumentPickerDelegate, UIColorPickerViewControllerDelegate, PHPickerViewControllerDelegate, UIGestureRecognizerDelegate>
 @property (nonatomic, copy) NSString *pickingColorKey;   // settings key the open colour picker writes
 @property (nonatomic, strong) UIColor *pickedColor;       // 2.1.6: the last colour the picker settled on
@@ -130,6 +271,8 @@ BOOL CLDDeviceHas120Hz(void);
 // 0.38 menu: nil = the home screen (header, section tiles); a section's title = that section's page.
 @property (nonatomic, copy) NSString *page;
 @property (nonatomic, copy) NSString *utFunction;
+@property (nonatomic, weak) CLDSettingsViewController *utSheetOwner;
+@property (nonatomic, copy) NSString *utFunctionKey;
 @property (nonatomic, copy) NSString *subpage;   // 2.1.31: a group of the page, shown as a page of its own
 @property (nonatomic) NSInteger pageIndex, pageCount;
 @end
@@ -454,6 +597,7 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
     NSMutableArray<NSString *> *_tiles;   // home: the sections met during a build, in order
     NSMutableDictionary<NSString *, CLDRowView *> *_pinRows;      // 2.1.4: every row of this build by title
     NSMutableDictionary<NSString *, NSString *> *_pinSections;    // … and the section it is in
+    NSMutableDictionary<NSString *,CLDRowView *> *_utQuickCatalog;
     BOOL _wasSearching;
     BOOL _animateRebuilds;      // crossfade value-change rebuilds, not the first build
     BOOL _pickingSettings;      // the open document picker is for «Импорт настроек», not a font
@@ -526,7 +670,7 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
         _utHomeTitle.textColor=CLDTheme.shared.textPrimary;
         _utHomeTitle.font=[CLDTheme.shared displayFontOfSize:20 weight:UIFontWeightBold];
         _utHomeTitle.adjustsFontSizeToFitWidth=YES;_utHomeTitle.minimumScaleFactor=.7;
-        UIView *picker=[self utLayoutPicker];
+        UIView *picker=[self utQuickButton];
         _utDone=[UIButton buttonWithType:UIButtonTypeSystem];_utDone.hidden=YES;
         [_utDone setTitle:CLDL(@"Готово") forState:UIControlStateNormal];
         [_utDone addTarget:self action:@selector(endGridEditing) forControlEvents:UIControlEventTouchUpInside];
@@ -614,7 +758,7 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
     // Opening the menu (0.42, owner: «красивее»): the whole sheet grows out of the screen's
     // middle with rounded corners and settles with a spring (the hook presents without UIKit's slide).
     UIView *nv = self.navigationController.view;
-    if (self.navigationController.viewControllers.firstObject == self && self.navigationController.isBeingPresented) {
+    if (!self.page && self.navigationController.viewControllers.firstObject == self && self.navigationController.isBeingPresented) {
         nv.alpha = 0;
         nv.transform = CGAffineTransformMakeScale(0.86, 0.86);
         // 2.1.4 (owner: «на SE 2020 края какое-то время скруглены»): the corners went from 44 pt to 0 only when the
@@ -767,6 +911,7 @@ static NSInteger CLDAccentRow(CLDAccent a) {
     p.presentationController.delegate = (id<UIAdaptivePresentationControllerDelegate>)self;
 }
 - (void)presentationControllerDidDismiss:(UIPresentationController *)pc {
+    if([pc.presentedViewController isKindOfClass:UINavigationController.class])[self utRefreshUnderSheet];
     if ([pc.presentedViewController isKindOfClass:UIColorPickerViewController.class])
         [self colorPickerViewControllerDidFinish:(UIColorPickerViewController *)pc.presentedViewController];
 }
@@ -1226,7 +1371,7 @@ static AVAudioPlayer *gMeow;
 
     UIStackView *rowStack = [[UIStackView alloc] initWithArrangedSubviews:rows];
     rowStack.axis = UILayoutConstraintAxisVertical;
-    rowStack.spacing = t.design==CLDDesignTikTok?3:m3 ? (self.utGridEnabled ? 7 : 4) : 1;
+    rowStack.spacing = t.design==CLDDesignTikTok?3:m3 ? 7 : 1;
     rowStack.translatesAutoresizingMaskIntoConstraints = NO;
     [card.contentView addSubview:rowStack];
     [NSLayoutConstraint activateConstraints:@[
@@ -1240,16 +1385,16 @@ static AVAudioPlayer *gMeow;
         [row.heightAnchor constraintEqualToConstant:h].active = YES;
         row.showSeparator = (i > 0) && !m3;
         if (m3 && [row respondsToSelector:@selector(setTileFill:)]) {
-            row.tileFill = t.design==CLDDesignTikTok?(row.isOn?t.surface2:t.surface):self.utGridEnabled && i%2 ? t.surface2 : t.surface;
-            if(t.design!=CLDDesignTikTok && self.utGridEnabled && !row.below && !row.preview) {
+            row.tileFill = t.design==CLDDesignTikTok?UTPanelTone(row.isOn?.23:.105):i%2 ? t.surface2 : t.surface;
+            if(t.design!=CLDDesignTikTok && !row.below && !row.preview) {
                 row.layer.borderWidth=.65;
                 row.layer.borderColor=[t.accentBright colorWithAlphaComponent:.15].CGColor;
                 row.layer.cornerRadius=UTCornerRadius(20);
                 row.layer.cornerCurve=kCACornerCurveContinuous;
                 [self utFloat:row index:i];
             }
-            row.tileTop = t.design==CLDDesignTikTok?(i==0?26:5):self.utGridEnabled?20:i == 0 ? 16 : 4;
-            row.tileBottom = t.design==CLDDesignTikTok?(i+1==rows.count?26:5):self.utGridEnabled?20:i + 1 == rows.count ? 16 : 4;
+            row.tileTop = t.design==CLDDesignTikTok?(i==0?26:5):20;
+            row.tileBottom = t.design==CLDDesignTikTok?(i+1==rows.count?26:5):20;
         }
         [row addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(rowLongPressed:)]];
     }];
@@ -1434,7 +1579,7 @@ static AVAudioPlayer *gMeow;
         @"ut.eye": @"Включи кнопку, и слева от верхних вкладок появится глаз. Нажми на него, чтобы сделать полупрозрачными вкладки, поиск, описание, метку «Фото» и кнопки ленты. Настройка сохраняется при перелистывании. Нажми ещё раз, чтобы всё вернуть. Чем выше процент, тем меньше видно интерфейс. Сам глаз остаётся видимым.",
         @"feed.nextPart": @"Для роликов с номером части в описании или субтитрах UnityTok проверяет публикации автора. Если совпадения нет, кнопка открывает поиск TikTok по названию.",
         @"settings.spinChips": CLDL(@"Фигура рядом с включённым переключателем делает один оборот за 18 секунд. При выключении вращение останавливается."),
-        @"settings.expandCards": CLDL(@"В Material 3 и NewYear UI подраздел раскрывается из нажатой карточки. Уменьшение движения в iOS отключает эффект."),
+        @"settings.expandCards": CLDL(@"В Material Old, Material New и NewYear UI подраздел раскрывается из нажатой карточки. Уменьшение движения в iOS отключает эффект."),
         @"settings.touchWave": CLDL(@"При касании строки или переключателя по ней расходится мягкая волна выбранного акцента."),
         @"winter.snow": CLDL(@"Лёгкий снег поверх приложения только в новогодней теме. При уменьшении движения он отключается."),
         @"feed.cleanScreen": CLDL(@"Без касаний выбранные элементы ленты постепенно становятся прозрачнее. Касание или пролистывание сразу возвращает интерфейс. Задержку, видимость и список элементов можно поменять под переключателем."),
@@ -1455,6 +1600,12 @@ static AVAudioPlayer *gMeow;
 // 0.38 menu: the home screen shows a tile per section (a few short contextual sections stay as
 // cards); a section page shows just its own card. While searching, home lists every section.
 - (void)addSection:(NSString *)title rows:(NSArray<CLDRowView *> *)rows {
+    if(!self.page && ![title hasPrefix:@"fn:"]){
+        for(CLDRowView *row in rows){
+            NSString *key=objc_getAssociatedObject(row,&utQuickKey);
+            if(key.length && row.onToggle && row.titleText.length)_utQuickCatalog[key]=row;
+        }
+    }
     if (!_pinRows) { _pinRows = [NSMutableDictionary dictionary]; _pinSections = [NSMutableDictionary dictionary]; }
     for (CLDRowView *r in rows) if ([r isKindOfClass:CLDRowView.class] && r.titleText.length && !_pinRows[r.titleText]) {
         _pinRows[r.titleText] = r; _pinSections[r.titleText] = title;
@@ -1521,29 +1672,32 @@ static AVAudioPlayer *gMeow;
     return s ?: @[@"circle.grid.2x2.fill", @""];
 }
 
-- (BOOL)utGridEnabled {
-    return ![CLDSettings.shared boolForKey:@"settings.listMode"];
+- (UIView *)utQuickButton {
+    UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
+    [button setImage:[UIImage systemImageNamed:@"slider.horizontal.3"] forState:UIControlStateNormal];
+    button.accessibilityLabel=@"Изменить быстрые функции";
+    button.tag=117200;
+    button.layer.cornerRadius=22;
+    [button.widthAnchor constraintEqualToConstant:44].active=YES;
+    [button.heightAnchor constraintEqualToConstant:44].active=YES;
+    [button addTarget:self action:@selector(utEditQuick) forControlEvents:UIControlEventTouchUpInside];
+    return button;
 }
-- (UIView *)utLayoutPicker {
-    UISegmentedControl *mode=[[UISegmentedControl alloc] initWithItems:@[
-        [UIImage systemImageNamed:@"square.grid.2x2.fill"], [UIImage systemImageNamed:@"list.bullet"]]];
-    mode.selectedSegmentIndex=self.utGridEnabled?0:1;
-    mode.accessibilityLabel=@"Вид настроек";
-    mode.selectedSegmentTintColor=CLDTheme.shared.accentBright;
-    mode.backgroundColor=CLDTheme.shared.surface2;
-    [mode setTitleTextAttributes:@{NSForegroundColorAttributeName:CLDTheme.shared.controlOnFg} forState:UIControlStateSelected];
+- (void)utEditQuick {
+    if(self.presentedViewController)return;
+    UTQuickEditor *editor=[[UTQuickEditor alloc]initWithStyle:UITableViewStyleInsetGrouped];
+    editor.catalog=[_utQuickCatalog copy];
     __weak typeof(self) weak=self;
-    [mode addAction:[UIAction actionWithHandler:^(UIAction *action){
-        UISegmentedControl *sender=action.sender;
-        [CLDSettings.shared setBool:sender.selectedSegmentIndex==1 forKey:@"settings.listMode"];
-        [weak rebuild];
-    }] forControlEvents:UIControlEventValueChanged];
-    [mode.widthAnchor constraintEqualToConstant:94].active=YES;
-    mode.tag=117200;
-    return mode;
+    editor.saved=^{[weak rebuild];};
+    UINavigationController *nav=[[UINavigationController alloc]initWithRootViewController:editor];
+    nav.modalPresentationStyle=UIModalPresentationPageSheet;
+    nav.overrideUserInterfaceStyle=self.traitCollection.userInterfaceStyle;
+    nav.sheetPresentationController.prefersGrabberVisible=YES;
+    nav.sheetPresentationController.preferredCornerRadius=30;
+    [self presentViewController:nav animated:UTFeel()!=2 completion:nil];
 }
 - (void)utFloat:(UIView *)view index:(NSUInteger)index {
-    if(!self.utGridEnabled || UTFeel()==2 || ![CLDSettings.shared boolForKey:@"settings.floatCards"])return;
+    if(UTFeel()==2 || ![CLDSettings.shared boolForKey:@"settings.floatCards"])return;
     __weak UIView *weak=view;
     dispatch_async(dispatch_get_main_queue(),^{
         UIView *tile=weak;
@@ -1559,21 +1713,7 @@ static AVAudioPlayer *gMeow;
         [tile.layer addAnimation:motion forKey:@"unity.float"];
     });
 }
-// Mix the active accent into the menu surface. Alternate hues are reserved for shortcuts.
-static UIColor *UTPanelTone(CGFloat hueShift, CGFloat amount) {
-    UIColor *accent=CLDTheme.shared.accentBright, *base=CLDTheme.shared.surface;
-    CGFloat h=0,s=0,b=0,r=0,g=0,bl=0,x=0,y=0,z=0;
-    [accent getHue:&h saturation:&s brightness:&b alpha:NULL];
-    if(hueShift && s>.06)accent=[UIColor colorWithHue:fmod(h+1+hueShift,1) saturation:MAX(.30,s) brightness:b alpha:1];
-    [base getRed:&r green:&g blue:&bl alpha:NULL];
-    [accent getRed:&x green:&y blue:&z alpha:NULL];
-    return [UIColor colorWithRed:r+(x-r)*amount green:g+(y-g)*amount blue:bl+(z-bl)*amount alpha:1];
-}
-static UIColor *UTPanelInk(UIColor *tone) {
-    CGFloat r=0,g=0,b=0;
-    [tone getRed:&r green:&g blue:&b alpha:NULL];
-    return r*.213+g*.715+b*.072>.56 ? [UIColor colorWithRed:r*.08 green:g*.22 blue:b*.18 alpha:1] : UIColor.whiteColor;
-}
+
 - (UIView *)utTile:(CLDRowView *)row index:(NSUInteger)i {
     CLDTheme *theme=CLDTheme.shared;
     BOOL mono=theme.design==CLDDesignNothing;
@@ -1630,14 +1770,21 @@ static UIColor *UTPanelInk(UIColor *tone) {
     [info addAction:[UIAction actionWithHandler:^(UIAction *a){[weak showDetailOf:row];}] forControlEvents:UIControlEventTouchUpInside];
     tile.accessibilityLabel=row.titleText;
     [tile addAction:[UIAction actionWithHandler:^(UIAction *a){
+        if(!weak.page && row.onToggle)return;
         if(weak.subpage){
             CLDSettingsViewController *page=[CLDSettingsViewController new];
             page.page=weak.page;page.subpage=weak.subpage;page.utFunction=row.titleText;
             page.contextAweme=weak.contextAweme;page.uiSnapshot=weak.uiSnapshot;
-            [weak.navigationController pushViewController:page animated:UTFeel()!=2];
+            page.utFunctionKey=objc_getAssociatedObject(row,&utQuickKey);
+            [weak utPresentFunction:page];
         } else if(weak.page) [weak openSub:row.titleText source:a.sender]; else if(row.onTap)row.onTap();
     }] forControlEvents:UIControlEventTouchUpInside];
-    if(material){
+    BOOL quick=!self.page && row.onToggle!=nil;
+    if(quick){
+        sub.text=row.subtitleText;
+        sub.numberOfLines=2;sub.lineBreakMode=NSLineBreakByTruncatingTail;
+    }
+    if(material && !quick){
         tile.layer.cornerRadius=22+variant*4;
         UIView *disc=[UIView new];disc.translatesAutoresizingMaskIntoConstraints=NO;disc.userInteractionEnabled=NO;
         disc.layer.cornerRadius=27;disc.layer.cornerCurve=kCACornerCurveContinuous;
@@ -1646,15 +1793,15 @@ static UIColor *UTPanelInk(UIColor *tone) {
         [NSLayoutConstraint activateConstraints:@[[disc.centerXAnchor constraintEqualToAnchor:art.centerXAnchor],[disc.centerYAnchor constraintEqualToAnchor:art.centerYAnchor],[disc.widthAnchor constraintEqualToConstant:72],[disc.heightAnchor constraintEqualToConstant:72]]];
         disc.transform=CGAffineTransformMakeRotation(.58);
         art.tintColor=[fg colorWithAlphaComponent:.58];art.transform=CGAffineTransformMakeScale(.55,.55);
-    }else if(theme.design==CLDDesignTikTok){
-        BOOL quick=!self.page && row.onToggle!=nil;
+    }else if(theme.design==CLDDesignTikTok || quick){
         tile.layer.cornerRadius=23;
-        tile.backgroundColor=UTPanelTone(i%2?.038:0,quick?(row.isOn?.62:.17):(i%3==0?.48:.29));
+        tile.backgroundColor=UTPanelTone(quick?(row.isOn?.65:.19):row.onToggle?(row.isOn?.58:.19):(i%3==0?.54:.34));
         title.textColor=UTPanelInk(tile.backgroundColor);
         sub.textColor=[title.textColor colorWithAlphaComponent:.87];
         info.backgroundColor=UIColor.clearColor;
         info.tintColor=[title.textColor colorWithAlphaComponent:.72];
         info.hidden=quick;
+        UTPanelWave *wave=theme.design==CLDDesignTikTok?UTAddWave(tile,[title.textColor colorWithAlphaComponent:.33]):nil;
         if(quick){
             CLDSealToggle *toggle=[CLDSealToggle new];
             toggle.translatesAutoresizingMaskIntoConstraints=NO;
@@ -1675,13 +1822,14 @@ static UIColor *UTPanelInk(UIColor *tone) {
                 row.on=on;
                 row.onToggle(on);
                 [toggle setOn:on animated:UTFeel()!=2];
-                UIColor *back=UTPanelTone(i%2?.038:0,on?.62:.17);
+                UIColor *back=UTPanelTone(on?.65:.19);
                 weakTile.accessibilityValue=on?CLDL(@"Включено"):CLDL(@"Выключено");
                 [UIView animateWithDuration:UTTime(.2) animations:^{
                     weakTile.backgroundColor=back;
                     title.textColor=UTPanelInk(back);
                     sub.textColor=[title.textColor colorWithAlphaComponent:.87];
                     art.tintColor=[title.textColor colorWithAlphaComponent:.14];
+                    wave.tintColor=[title.textColor colorWithAlphaComponent:.33];[wave setNeedsLayout];
                 }];
             }] forControlEvents:UIControlEventTouchUpInside];
         }
@@ -1712,7 +1860,6 @@ static UIColor *UTPanelInk(UIColor *tone) {
     return tile;
 }
 - (UIView *)utNavigation:(NSArray<CLDRowView *> *)rows {
-    if(!self.utGridEnabled)return [self cardWithRows:rows];
     UIStackView *grid=[UIStackView new];grid.axis=UILayoutConstraintAxisVertical;grid.spacing=9;
     NSUInteger i=0;
     while(i<rows.count){
@@ -1748,7 +1895,7 @@ static UIColor *UTPanelInk(UIColor *tone) {
     UIView *banner=[UIView new];
     banner.layer.cornerRadius=30;
     banner.layer.cornerCurve=kCACornerCurveContinuous;
-    banner.backgroundColor=UTPanelTone(0,.57);
+    banner.backgroundColor=UTPanelTone(.68);
     banner.clipsToBounds=YES;
     [cover insertSubview:banner atIndex:0];
     UIColor *ink=UTPanelInk(banner.backgroundColor);
@@ -1785,31 +1932,29 @@ static UIColor *UTPanelInk(UIColor *tone) {
         [version.centerXAnchor constraintEqualToAnchor:cover.centerXAnchor],[version.topAnchor constraintEqualToAnchor:brand.bottomAnchor constant:4]]];
 }
 - (void)utDashboardSwitches {
-    NSArray *rows=@[
-        [self toggleRow:@"eye.slash.fill" title:CLDL(@"Призрак") subtitle:CLDL(@"Скрывает активность") key:@"feature.ghost"],
-        [self toggleRow:@"flame.fill" title:CLDL(@"Автоогонёк") subtitle:CLDL(@"Продлевает серии") key:@"feature.streak"],
-        [self toggleRow:@"envelope.fill" title:CLDL(@"Удалённые сообщения") subtitle:CLDL(@"Остаются в чате") key:@"feature.keepDeleted"],
-        [self toggleRow:@"hare.fill" title:CLDL(@"Юники") subtitle:CLDL(@"Прыгают по экрану") key:@"feature.konata"]];
-    for(NSUInteger i=0;i<4;i+=2){
-        UIStackView *pair=[[UIStackView alloc]initWithArrangedSubviews:@[[self utTile:rows[i] index:i],[self utTile:rows[i+1] index:i+1]]];
+    NSArray *keys=UTOrderedKeys(_utQuickCatalog);
+    for(NSUInteger i=0;i<keys.count;i+=2){
+        UIStackView *pair=[UIStackView new];
         pair.spacing=9;pair.distribution=UIStackViewDistributionFillEqually;
+        for(NSUInteger j=i;j<MIN(i+2,keys.count);j++)
+            [pair addArrangedSubview:[self utTile:_utQuickCatalog[keys[j]] index:j]];
         [self.stack addArrangedSubview:pair];
     }
 }
 - (void)addTiles {
     BOOL ping=[CLDSettings.shared boolForKey:@"ut.ping"];
-    if(self.utGridEnabled || ping){
+    {
         UIView *cover=[UIView new];
         CLDTheme *theme=CLDTheme.shared;
         UIColor *ink=theme.accentBright;
         BOOL expressive=theme.design==CLDDesignTikTok;
         BOOL dots=theme.design==CLDDesignNothing;
         cover.backgroundColor=dots?theme.surface:[ink colorWithAlphaComponent:theme.winter?.18:expressive?.31:.24];
-        cover.layer.cornerRadius=self.utGridEnabled?theme.cardRadius:22;
+        cover.layer.cornerRadius=theme.cardRadius;
         if(dots){cover.layer.borderColor=ink.CGColor;cover.layer.borderWidth=1;}
         if(expressive)cover.layer.maskedCorners=kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner|kCALayerMinXMaxYCorner;
         cover.layer.cornerCurve=kCACornerCurveContinuous;cover.clipsToBounds=YES;
-        [cover.heightAnchor constraintEqualToConstant:self.utGridEnabled?(expressive?112:158):52].active=YES;
+        [cover.heightAnchor constraintEqualToConstant:expressive?112:158].active=YES;
         [self.stack addArrangedSubview:cover];
         NSString *base=@"";
         UILabel *hero=[UILabel new];hero.text=@"Проверка…";
@@ -1817,10 +1962,10 @@ static UIColor *UTPanelInk(UIColor *tone) {
         hero.adjustsFontSizeToFitWidth=YES;hero.minimumScaleFactor=.7;
         hero.translatesAutoresizingMaskIntoConstraints=NO;[cover addSubview:hero];
         [NSLayoutConstraint activateConstraints:@[[hero.leadingAnchor constraintEqualToAnchor:cover.leadingAnchor constant:20],[hero.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor constant:-12],[hero.bottomAnchor constraintEqualToAnchor:cover.bottomAnchor constant:-16]]];
-        if(self.utGridEnabled && expressive){
+        if(expressive){
             [self utDashboardCover:cover status:hero];
-            [self utDashboardSwitches];
-        }else if(self.utGridEnabled){
+
+        }else{
             UILabel *title=[UILabel new];title.frame=CGRectMake(19,15,184,46);
             title.font=[theme displayFontOfSize:34 weight:UIFontWeightHeavy];title.text=@"UnityTok";title.textColor=theme.textPrimary;
             [cover addSubview:title];
@@ -1859,6 +2004,7 @@ static UIColor *UTPanelInk(UIColor *tone) {
             dispatch_async(dispatch_get_main_queue(),^{weakHero.text=[base stringByAppendingString:ping && !error?[status stringByAppendingFormat:@"   ·   %.0f мс",ms]:status];});
         }] resume];
     }
+    [self utDashboardSwitches];
     NSArray *groups = @[
         @[@"Основные функции", @"Лента и видео", @"Чаты", @"Приватность", @"Огонёк"],
         @[@"Оформление", @"Оформление", @"Профиль", @"Развлечения"],
@@ -1879,7 +2025,7 @@ static UIColor *UTPanelInk(UIColor *tone) {
         if (group == groups.lastObject) [sections addObjectsFromArray:remaining];
         if (!sections.count) continue;
         [ordered addObjectsFromArray:sections];
-        if(self.utGridEnabled && CLDTheme.shared.design==CLDDesignTikTok){
+        if(CLDTheme.shared.design==CLDDesignTikTok){
             if(ordered.count==sections.count)[self.stack addArrangedSubview:[self sectionLabel:CLDL(@"Разделы")]];
         }else [self.stack addArrangedSubview:[self sectionLabel:CLDL(group.firstObject)]];
         NSMutableArray *rows = [NSMutableArray array];
@@ -1907,7 +2053,7 @@ static UIColor *UTPanelInk(UIColor *tone) {
 - (void)utSwipeBack:(UISwipeGestureRecognizer *)gesture {
     if(gesture.state!=UIGestureRecognizerStateEnded || self.presentedViewController ||
        self.navigationController.transitionCoordinator || self.navigationController.topViewController!=self)return;
-    if(self.utFunction || self.navigationController.viewControllers.count>1)[self donePage];else [self cldClose];
+    if(self.utSheetOwner || self.utFunction || self.navigationController.viewControllers.count>1)[self donePage];else [self cldClose];
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch {
     if([g isKindOfClass:UISwipeGestureRecognizer.class] && g.view==self.view){
@@ -2475,6 +2621,7 @@ static UIColor *CLDHexColor(NSString *h) {
 - (CLDRowView *)toggleRow:(NSString *)symbol title:(NSString *)title subtitle:(NSString *)sub key:(NSString *)key {
     CLDRowView *r = [[CLDRowView alloc] initWithSymbol:symbol title:title subtitle:sub trailing:CLDTrailingToggle];
     r.on = [CLDSettings.shared storedBoolForKey:key];
+    objc_setAssociatedObject(r,&utQuickKey,key,OBJC_ASSOCIATION_COPY_NONATOMIC);
     __weak typeof(self) ws = self;
     r.onToggle = ^(BOOL on){
         // 0.84: 120 Hz only where the screen can do it.
@@ -2601,46 +2748,13 @@ static UIColor *CLDHexColor(NSString *h) {
     __weak typeof(self) ws = self;
     void (^flushLinks)(void) = ^{
         if (!links.count) return;
-        if (ws.utGridEnabled) {
-            [ws.stack addArrangedSubview:[ws utNavigation:[links copy]]];
-            [links removeAllObjects];
-            return;
-        }
-        // 2.1.67 (owner's photos of the reference: «Оформление» lists four subsections and «Ещё 2»): six or more
-        // subsections show four, the rest open in place under «Ещё N».
-        NSString *moreKey = [@"more:" stringByAppendingString:self.page ?: @""];
-        if (links.count >= 6 && ![gFnOpen containsObject:moreKey]) {
-            NSArray<CLDRowView *> *rest = [links subarrayWithRange:NSMakeRange(4, links.count - 4)];
-            CLDRowView *more = [[CLDRowView alloc] initWithSymbol:@"chevron.down"
-                                                             title:[NSString stringWithFormat:CLDL(@"Ещё %lu"), (unsigned long)rest.count]
-                                                          subtitle:nil trailing:CLDTrailingNone];
-            more.keepsIcon = YES;
-            __weak CLDRowView *wm = more;
-            more.onTap = ^{
-                if (!gFnOpen) gFnOpen = [NSMutableSet set];
-                [gFnOpen addObject:moreKey];
-                [[UISelectionFeedbackGenerator new] selectionChanged];
-                if ([rest.lastObject respondsToSelector:@selector(setTileBottom:)] && (CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok)) rest.lastObject.tileBottom = 16;
-                [UIView animateWithDuration:UTTime(0.3) delay:0 usingSpringWithDamping:UTDrag(0.9) initialSpringVelocity:0 options:0 animations:^{
-                    wm.hidden = YES;
-                    for (CLDRowView *r in rest) { r.hidden = NO; r.alpha = 1; }
-                    [ws.stack layoutIfNeeded];
-                } completion:nil];
-            };
-            for (CLDRowView *r in rest) { r.hidden = YES; r.alpha = 0; }
-            NSMutableArray *all = [links mutableCopy];
-            [all addObject:more];
-            [self.stack addArrangedSubview:[self cardWithRows:all]];
-            [links removeAllObjects];
-            return;
-        }
-        [self.stack addArrangedSubview:[self cardWithRows:[links copy]]];
+        [ws.stack addArrangedSubview:[ws utNavigation:[links copy]]];
         [links removeAllObjects];
     };
     for (NSString *n in names) {
         NSArray<CLDRowView *> *its = byName[n];
         if (!its.count) continue;
-        if ([n isEqualToString:CLDL(@"Иконка приложения")] || [n isEqualToString:CLDL(@"Дизайн-система")]) {
+        if (CLDTheme.shared.design!=CLDDesignTikTok && ([n isEqualToString:CLDL(@"Иконка приложения")] || [n isEqualToString:CLDL(@"Дизайн-система")])) {
             flushLinks();
             [self.stack addArrangedSubview:[self groupLabel:n]];
             [self.stack addArrangedSubview:[self cardWithRows:its]];
@@ -2694,7 +2808,7 @@ static UIColor *CLDHexColor(NSString *h) {
         }
         if(self.utFunction){
             for(CLDRowView *r in mine){
-                if(![r.titleText isEqual:self.utFunction])continue;
+                if(self.utFunctionKey ? ![self.utFunctionKey isEqual:objc_getAssociatedObject(r,&utQuickKey)] : ![r.titleText isEqual:self.utFunction])continue;
                 NSString *detail=r.detail.length?r.detail:r.subtitleText;
                 if(detail.length){
                     UIView *note=[UIView new];
@@ -2711,7 +2825,7 @@ static UIColor *CLDHexColor(NSString *h) {
                         [body.trailingAnchor constraintEqualToAnchor:note.trailingAnchor constant:-16]]];
                     [self.stack addArrangedSubview:note];
                 }
-                NSArray *children=objc_getAssociatedObject(r,@selector(utLayoutPicker));
+                NSArray *children=objc_getAssociatedObject(r,&utChildrenKey);
                 if(children.count){
                     r.disclosure=NO;r.onTap=nil;r.below=nil;
                     if(r.onToggle)[self.stack addArrangedSubview:[self cardWithRows:@[r]]];
@@ -2721,7 +2835,7 @@ static UIColor *CLDHexColor(NSString *h) {
                 return;
             }
         }
-        if(self.utGridEnabled && !self.utFunction){
+        if(!self.utFunction){
             // Every ordinary function has a detail page with its original editor.
             // Flush contiguous groups before full-width custom previews, never insert a spacer.
             NSMutableArray<CLDRowView *> *tiles=[NSMutableArray array];
@@ -2738,7 +2852,7 @@ static UIColor *CLDHexColor(NSString *h) {
                 [tiles removeAllObjects];
             };
             for(CLDRowView *r in mine){
-                if(!r.titleText.length || (!r.onTap && !r.onToggle) || (r.below && !r.disclosure)){
+                if(!r.titleText.length || (!r.onTap && !r.onToggle && !r.below && !r.preview)){
                     flushTiles();
                     [self.stack addArrangedSubview:[self cardWithRows:@[r]]];
                 }else [tiles addObject:r];
@@ -2806,15 +2920,29 @@ static UIColor *CLDHexColor(NSString *h) {
     title.adjustsFontSizeToFitWidth = YES;
     title.minimumScaleFactor = 0.7;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
-    [row addArrangedSubview:back];
-    [row addArrangedSubview:title];
-    if(!self.utFunction && ![self.page hasPrefix:@"fn:"]){
-        [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-        [row addArrangedSubview:[self utLayoutPicker]];
+    if(self.utSheetOwner){
+        [back setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+        back.accessibilityLabel=@"Закрыть";
+        [row addArrangedSubview:title];[row addArrangedSubview:back];
+        title.font=[t displayFontOfSize:22 weight:UIFontWeightBold];
+        col.layoutMarginsRelativeArrangement=YES;
+        col.layoutMargins=UIEdgeInsetsMake(12,6,6,6);
+    }else{
+        [row addArrangedSubview:back];[row addArrangedSubview:title];
     }
+    if(t.design==CLDDesignTikTok){
+        col.backgroundColor=UTPanelTone(.18);
+        col.layer.cornerRadius=26;col.layer.cornerCurve=kCACornerCurveContinuous;
+        col.layoutMarginsRelativeArrangement=YES;
+        col.layoutMargins=UIEdgeInsetsMake(self.utSheetOwner?18:12,13,16,13);
+        title.font=[t displayFontOfSize:22 weight:UIFontWeightBold];
+        back.backgroundColor=t.accentPillBg;back.tintColor=t.accentPillFg;
+        UTAddWave(col,[t.accentBright colorWithAlphaComponent:.52]);
+    }
+    [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [col addArrangedSubview:row];
     NSString *what = self.subpage ? [self tileNameFor:self.page] : [self tileStyleFor:self.page].lastObject;
-    if (what.length && ![self.page hasPrefix:@"fn:"]) {
+    if (what.length && !self.utSheetOwner && ![self.page hasPrefix:@"fn:"]) {
         UILabel *sub = [UILabel new];
         sub.text = [what substringToIndex:1].uppercaseString.length ? [[what substringToIndex:1].uppercaseString stringByAppendingString:[what substringFromIndex:1]] : what;
         sub.font = [t bodyFontOfSize:14 weight:UIFontWeightRegular];
@@ -2851,8 +2979,11 @@ static UIColor *CLDHexColor(NSString *h) {
 
 - (void)donePage {
     [[UISelectionFeedbackGenerator new] selectionChanged];
-    if (self.navigationController.viewControllers.count > 1) [self.navigationController popViewControllerAnimated:YES];
-    else [self dismissViewControllerAnimated:YES completion:nil];
+    if (self.navigationController.viewControllers.count > 1) [self.navigationController popViewControllerAnimated:UTFeel()!=2];
+    else if(self.utSheetOwner){
+        CLDSettingsViewController *owner=self.utSheetOwner;
+        [self dismissViewControllerAnimated:UTFeel()!=2 completion:^{[owner utRefreshUnderSheet];}];
+    }else [self dismissViewControllerAnimated:YES completion:nil];
 }
 
 #pragma mark - a function's own page (2.1.6)
@@ -2888,6 +3019,7 @@ static NSMutableDictionary<NSString *, NSString *> *gFnKeys;   // page → the f
                                                  trailing:key ? CLDTrailingToggle : CLDTrailingNone];
     if (key) {
         head.on = [CLDSettings.shared storedBoolForKey:key];
+        objc_setAssociatedObject(head,&utQuickKey,key,OBJC_ASSOCIATION_COPY_NONATOMIC);
         head.onToggle = row.onToggle ?: ^(BOOL on) { [CLDSettings.shared setBool:on forKey:key]; };
     }
     head.preview = row.preview;
@@ -2898,7 +3030,7 @@ static NSMutableDictionary<NSString *, NSString *> *gFnKeys;   // page → the f
     head.expanded = open;
     NSArray<CLDRowView *> *inner = [key isEqualToString:@"profile.gradient"] ? opts : [self withoutGroups:opts];
     if(self.subpage && self.utFunction && [self.utFunction isEqual:head.titleText])
-        objc_setAssociatedObject(head,@selector(utLayoutPicker),inner,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(head,&utChildrenKey,inner,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (open && inner.count && !self.utFunction) head.below = [[CLDFnBody alloc] initWithRows:inner];
     __weak CLDRowView *wh = head;
     head.onTap = ^{ [ws toggleDisclosure:wh key:page rows:inner]; };
@@ -3015,13 +3147,33 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     [gFnOpen removeObject:key];
 }
 
+- (void)utRefreshUnderSheet {
+    if(!self.isViewLoaded)return;
+    CGPoint origin=self.scroll.contentOffset;
+    [self applyChrome];[self rebuild];[self.view layoutIfNeeded];
+    origin.y=MIN(origin.y,MAX(0,self.scroll.contentSize.height-self.scroll.bounds.size.height+self.scroll.adjustedContentInset.bottom));
+    [self.scroll setContentOffset:origin animated:NO];
+}
+- (void)utPresentFunction:(CLDSettingsViewController *)page {
+    if(self.presentedViewController || !self.view.window)return;
+    page.utSheetOwner=self;
+    UINavigationController *nav=[[UINavigationController alloc]initWithRootViewController:page];
+    nav.navigationBarHidden=YES;
+    nav.modalPresentationStyle=UIModalPresentationPageSheet;
+    UISheetPresentationController *sheet=nav.sheetPresentationController;
+    sheet.detents=@[UISheetPresentationControllerDetent.mediumDetent,UISheetPresentationControllerDetent.largeDetent];
+    sheet.prefersGrabberVisible=YES;sheet.preferredCornerRadius=32;
+    sheet.prefersScrollingExpandsWhenScrolledToEdge=YES;
+    nav.presentationController.delegate=(id<UIAdaptivePresentationControllerDelegate>)self;
+    [self presentViewController:nav animated:UTFeel()!=2 completion:nil];
+}
 - (void)openFunctionPage:(NSString *)page {
     [[UISelectionFeedbackGenerator new] selectionChanged];
     CLDSettingsViewController *pg = [CLDSettingsViewController new];
     pg.page = page;
     pg.uiSnapshot = self.uiSnapshot;
     pg.contextAweme = self.contextAweme;
-    [self.navigationController pushViewController:pg animated:UTFeel()!=2];
+    [self utPresentFunction:pg];
 }
 // The page's main switch: a large pill that takes the accent when the function is on (Material 3's main switch).
 - (UIView *)mainSwitchFor:(NSString *)page {
@@ -3108,6 +3260,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     __unused CLDSettings *s = CLDSettings.shared;
     _tiles = [NSMutableArray array];
     [_pinRows removeAllObjects]; [_pinSections removeAllObjects];
+    _utQuickCatalog=[NSMutableDictionary dictionary];
 
     // 2.1.58 (owner: «в меню мода убери быстрые настройки, плашку с ТГК и сурсами»): the home page starts with the look card
     self.utGroups = [NSMutableArray array];
@@ -3180,7 +3333,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self toggleRow:@"moon.fill" title:@"AMOLED интерфейс" subtitle:@"чёрный фон страниц и панелей" key:@"oled.blackUI"],
         [self toggleRow:@"keyboard" title:@"AMOLED клавиатура" subtitle:@"чёрный фон клавиатуры в приложении" key:@"oled.blackKeyboard"],
         [self toggleRow:@"dock.rectangle" title:CLDL(@"Новый таббар")
-               subtitle:CLDL(@"капсула Material 3, вкладка раскрывается с подписью · после перезапуска") key:@"feature.m3TabBar"],
+               subtitle:CLDL(@"капсула с подписью активной вкладки · после перезапуска") key:@"feature.m3TabBar"],
         [self valueRow:@"plus.app" title:CLDL(@"Кнопка «+»") value:[self plusModeName] tap:^{
             NSMutableArray *pics = [NSMutableArray array];
             for (NSInteger m = 0; m < 4; m++) [pics addObject:[ws plusPreviewImage:m]];
@@ -3197,7 +3350,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     // Профиль, Лента и видео, Чаты, Приватность, Огонёк, Смифно; small groups stay inside them, big ones are subsections.
     [self addSection:CLDL(@"Профиль") rows:@[
         [self groupRow:CLDL(@"Вид профиля")],
-        [self toggleRow:@"person.crop.square" title:@"Новый вид профиля Material 3" subtitle:@"Рекомендуем Material 3 Expressive" key:@"ut.profile"],
+        [self toggleRow:@"person.crop.square" title:@"Новый вид профиля Material New" subtitle:@"Рекомендуем Material New" key:@"ut.profile"],
         [self fn:[self toggleRow:@"sparkles" title:@"Фигуры на фоне профиля" subtitle:@"Отдельный выбор для каждой темы" key:@"ut.profileShapes"] key:@"ut.profileShapes" options:@[
             [self choiceRow:@"sparkles" title:@"Форма" key:[NSString stringWithFormat:@"ut.decor.%ld.shape",CLDTheme.shared.winter?9L:(long)CLDTheme.shared.design] labels:@[@"Цветок",@"Звезда",@"Круг"]],
             [self choiceRow:@"sparkles" title:@"Размер" key:[NSString stringWithFormat:@"ut.decor.%ld.size",CLDTheme.shared.winter?9L:(long)CLDTheme.shared.design] labels:@[@"Средний",@"Малый",@"Большой"]],
@@ -3380,7 +3533,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self toggleRow:@"square.stack" title:CLDL(@"Без подборок") subtitle:CLDL(@"видео из подборок не попадают в ленту") key:@"feed.hideMixes"],
     ]];
     {   // 2.1.57 (owner: «все функции Material 3 из эталона, например вкладка «Входящие»»)
-        CLDRowView *im = [[CLDRowView alloc] initWithSymbol:@"tray.full" title:CLDL(@"Входящие в Material 3")
+        CLDRowView *im = [[CLDRowView alloc] initWithSymbol:@"tray.full" title:CLDL(@"Входящие в Material New")
                                                    subtitle:CLDL(@"крупнее имена, время справа, кнопка «Новый чат»") trailing:CLDTrailingToggle];
         id v = [CLDSettings.shared objectForKey:@"inbox.m3"];
         im.on = !v || [v boolValue];
@@ -3720,7 +3873,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self choiceRow:@"waveform.path" title:@"Стиль" key:@"settings.motionStyle" labels:@[@"Пружина",@"Плавно",@"Выкл"]],
         [self choiceRow:@"speedometer" title:@"Темп анимаций" key:@"settings.motionRate" labels:@[@"Обычный",@"Быстрый",@"Медленный"]],
         ]],
-        [self toggleRow:@"rectangle.expand.vertical" title:CLDL(@"Раскрытие карточек") subtitle:@"Material 3 · NewYear UI" key:@"settings.expandCards"],
+        [self toggleRow:@"rectangle.expand.vertical" title:CLDL(@"Раскрытие карточек") subtitle:@"Material Old · Material New · NewYear UI" key:@"settings.expandCards"],
         [self toggleRow:@"wave.3.right" title:CLDL(@"Волна интерфейса от нажатий") subtitle:CLDL(@"в цвет акцента") key:@"settings.touchWave"],
         [self fn:[self toggleRow:@"hand.tap" title:CLDL(@"Тактильная отдача") subtitle:CLDL(@"вибрация переключателей") key:@"settings.hapticsEnabled"]
              key:@"settings.hapticsEnabled" options:@[
@@ -3837,7 +3990,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     if (!self.page && !CLDFold(self.search.text ?: @"").length) [self addTiles];
     if (!self.page && !CLDFold(self.search.text ?: @"").length) {   // 2.1.4: pinned functions, above everything
         UIView *pins = [self pinnedArea];
-        if (pins) [self.stack insertArrangedSubview:pins atIndex:0];
+        if (pins) [self.stack insertArrangedSubview:pins atIndex:MIN(self.stack.arrangedSubviews.count,1+(UTOrderedKeys(_utQuickCatalog).count+1)/2)];
     }
     if (self.page && !self.utFunction && (CLDTheme.shared.design != CLDDesignMaterial && CLDTheme.shared.design != CLDDesignTikTok)) [self.stack addArrangedSubview:[self doneButton]];   // M3: the round back button
     if (!self.utFunction && !CLDFold(self.search.text ?: @"").length) [self.stack addArrangedSubview:[self signatureFooter]];
@@ -3845,7 +3998,16 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
 }
 
 - (void)addReleaseHistory {
-    [self.stack addArrangedSubview:UTAudiencePanel()];
+    BOOL modern=CLDTheme.shared.design==CLDDesignTikTok;
+    if(modern){
+        UIView *audience=UTAudiencePanel();
+        UIStackView *summary=[[UIStackView alloc]initWithArrangedSubviews:@[audience]];
+        summary.layoutMarginsRelativeArrangement=YES;
+        summary.layoutMargins=UIEdgeInsetsMake(8,8,15,8);
+        summary.backgroundColor=UTPanelTone(.18);summary.layer.cornerRadius=26;
+        UTAddWave(summary,[CLDTheme.shared.accentBright colorWithAlphaComponent:.6]);
+        [self.stack addArrangedSubview:summary];
+    }else [self.stack addArrangedSubview:UTAudiencePanel()];
     NSString *path = [NSBundle.mainBundle pathForResource:@"ut_changelog" ofType:@"md"];
     NSString *changes = path ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] : nil;
     CLDTheme *theme = CLDTheme.shared;
@@ -3909,6 +4071,16 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         card.layer.cornerRadius = UTCornerRadius(18);
         card.layer.cornerCurve = kCACornerCurveContinuous;
         card.backgroundColor = [theme.surface colorWithAlphaComponent:.88];
+        if(modern){
+            card.backgroundColor=UTPanelTone(open?.18:.105);
+            card.layer.cornerRadius=26;card.spacing=14;
+            card.layoutMargins=UIEdgeInsetsMake(9,16,18,16);
+            header.backgroundColor=UTPanelTone(.23);
+            header.layer.cornerRadius=19;
+            header.contentEdgeInsets=UIEdgeInsetsMake(6,12,6,12);
+            header.titleLabel.font=[theme displayFontOfSize:16 weight:UIFontWeightBold];
+            if(open)UTAddWave(card,[theme.accentBright colorWithAlphaComponent:.58]);
+        }
         [history addArrangedSubview:card];
     }
     if (history.arrangedSubviews.count) [self.stack addArrangedSubview:history];
@@ -4016,7 +4188,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
             if (m3) [shownRows enumerateObjectsUsingBlock:^(CLDRowView *row, NSUInteger i, BOOL *stop) {
                 if (![row respondsToSelector:@selector(setTileTop:)]) return;
                 CGFloat top = i == 0 ? 16 : 4, bottom = i + 1 == shownRows.count ? 16 : 4;
-                if(self.utGridEnabled) top=bottom=20;
+                top=bottom=20;
                 if (row.tileTop != top) row.tileTop = top;
                 if (row.tileBottom != bottom) row.tileBottom = bottom;
             }];
@@ -4321,6 +4493,8 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     [a configureWithTransparentBackground];
     BOOL light = t.nothingLight;
     _utHomeTitle.textColor=t.textPrimary;
+    UIView *editButton=[_utDone.superview viewWithTag:117200];
+    editButton.tintColor=t.accentBright;editButton.backgroundColor=t.surface2;
     _utDone.tintColor=t.accentBright;
     [self utBellRefresh];
     bar.tintColor = t.design == CLDDesignNothing ? t.textPrimary : t.accentBright;
@@ -4955,7 +5129,7 @@ NSString *CLDUIDump(void) {
 }
 
 - (NSString *)styleName { return CLDTheme.shared.designName; }
-- (NSArray<NSString *> *)designNames { return @[@"Material 3", @"Expressive", @"Nothing UI", @"NewYear UI"]; }
+- (NSArray<NSString *> *)designNames { return @[@"Material Old", @"Material New", @"Nothing UI", @"NewYear UI"]; }
 // 0.85: a small preview of each design system for the picker.
 - (UIImage *)designPreview:(NSInteger)i {
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];

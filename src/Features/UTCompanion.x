@@ -221,11 +221,19 @@ static void UTSimple(UIView *root){
         CGFloat y=window.safeAreaInsets.top+24;
         NSValue *anchor=objc_getAssociatedObject(window,sel_registerName("utExpressiveTabsCenter"));
         if(anchor && fabs(anchor.CGPointValue.y-y)<22)y=anchor.CGPointValue.y;
-        utEye.frame=CGRectMake(window.safeAreaInsets.left+6,y-22,44,44);
+        CGRect bar=[objc_getAssociatedObject(window,sel_registerName("utTabsFrame")) CGRectValue];
+        CGFloat inset=window.safeAreaInsets.left;
+        CGFloat center=inset+MIN(44,MAX(36,window.bounds.size.width*.105));
+        CGFloat glyph=17;
+        if(!CGRectIsEmpty(bar) && fabs(CGRectGetMidY(bar)-y)<4){
+            center=MAX(inset+29,MIN(center,CGRectGetMinX(bar)-23));
+            glyph=MAX(15,MIN(18,bar.size.height*.52));
+        }
+        utEye.frame=CGRectMake(round(center)-22,y-22,44,44);
         utEye.layer.shadowOpacity=0;
         utEye.layer.borderWidth=0;
         utEye.accessibilityValue=utDim?[NSString stringWithFormat:@"Прозрачность %.0f%%",100*(1-UTEyeOpacity())]:@"Обычный вид";
-        [utEye setImage:[UIImage systemImageNamed:utDim?@"eye.slash":@"eye" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightRegular]] forState:UIControlStateNormal];
+        [utEye setImage:[UIImage systemImageNamed:utDim?@"eye.slash":@"eye" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:glyph weight:UIImageSymbolWeightRegular]] forState:UIControlStateNormal];
     }
     for(UIView *v in utSimpleViews)v.alpha=[[utSimpleViews objectForKey:v] doubleValue];
     [utSimpleViews removeAllObjects];
