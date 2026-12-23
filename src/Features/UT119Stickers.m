@@ -121,7 +121,7 @@ extern BOOL CLDModDisabled(void);
 }
 - (void)show {
     UIAlertController *menu=[UIAlertController alertControllerWithTitle:@"Свои стикеры" message:@"Изображение копируется и вставляется, если TikTok разрешает вставку." preferredStyle:UIAlertControllerStyleActionSheet];
-    menu.popoverPresentationController.sourceView=self.button;menu.popoverPresentationController.sourceRect=self.button.bounds;
+    menu.popoverPresentationController.sourceView=self.host.view;menu.popoverPresentationController.sourceRect=[self.button convertRect:self.button.bounds toView:self.host.view];
     [menu addAction:[UIAlertAction actionWithTitle:@"Мои стикеры" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[self library];}]];
     NSArray *names=@[@"Фото",@"GIF по ссылке GIPHY",@"Цветок",@"Звезда",@"Печенье"];
     for(NSInteger i=0;i<5;i++)[menu addAction:[UIAlertAction actionWithTitle:names[i] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
@@ -163,4 +163,47 @@ __attribute__((constructor)) static void UT119Start(void){
         [NSNotificationCenter.defaultCenter addObserver:stickers selector:@selector(begin:) name:UITextViewTextDidBeginEditingNotification object:nil];
         [NSNotificationCenter.defaultCenter addObserver:stickers selector:@selector(end:) name:UITextViewTextDidEndEditingNotification object:nil];
     });
+}
+
+
+#import <objc/runtime.h>
+void UT119MountLibrary(UIView *panel){
+    static char key;
+    UIButton *button=objc_getAssociatedObject(panel,&key);
+    if(![CLDSettings.shared boolForKey:@"ut.stickers"]){button.hidden=YES;return;}
+    if(panel.bounds.size.width<150 || panel.bounds.size.height<80)return;
+    if(!button){
+        button=[UIButton buttonWithType:UIButtonTypeSystem];
+        button.accessibilityLabel=@"Мои стикеры";
+        [button setImage:[UIImage systemImageNamed:@"square.stack.3d.up.fill"] forState:UIControlStateNormal];
+        button.layer.cornerRadius=21;
+        objc_setAssociatedObject(panel,&key,button,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        __weak UIButton *weak=button;
+        [button addAction:[UIAction actionWithHandler:^(UIAction *action){
+            UIButton *anchor=weak;
+            UIResponder *owner=anchor;
+            while(owner && ![owner isKindOfClass:UIViewController.class])owner=owner.nextResponder;
+            UIViewController *vc=(UIViewController *)owner;
+            if(!vc||vc.presentedViewController)return;
+            UT119Stickers *picker=[UT119Stickers new];
+            picker.host=vc;
+            static char pickerKey;
+            objc_setAssociatedObject(vc,&pickerKey,picker,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            NSMutableArray *q=[(vc.parentViewController.viewIfLoaded?:vc.view).subviews mutableCopy];
+            for(NSUInteger i=0;i<q.count && i<700;i++){
+                UIView *v=q[i];if(v.hidden || !v.window)continue;
+                NSString *cls=NSStringFromClass(v.class);
+                if([v isKindOfClass:UITextView.class] && ([cls containsString:@"CommentInputTextView"]||[cls containsString:@"ChatInputTextView"]||[cls containsString:@"CoreAreaTextView"])){
+                    picker.input=(UITextView *)v;break;
+                }
+                if(q.count<700)[q addObjectsFromArray:v.subviews];
+            }
+            picker.button=anchor;
+            [picker show];
+        }] forControlEvents:UIControlEventTouchUpInside];
+        [panel addSubview:button];
+    }
+    button.hidden=NO;button.tintColor=CLDTheme.shared.accentBright;
+    button.backgroundColor=CLDTheme.shared.surface;
+    button.frame=CGRectMake(panel.bounds.size.width-52,panel.bounds.size.height-panel.safeAreaInsets.bottom-50,42,42);
 }

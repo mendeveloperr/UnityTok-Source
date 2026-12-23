@@ -284,8 +284,16 @@ static NSDictionary *utPending;
 static CFTimeInterval utDeadline;
 static void UTProgress(UIViewController *vc){
     static CFTimeInterval last;
-    if(!vc.viewIfLoaded.window || vc.presentedViewController || CACurrentMediaTime()-last<1)return;
-    last=CACurrentMediaTime();UTSimple(vc.view);
+    if(UIApplication.sharedApplication.applicationState!=UIApplicationStateActive || !vc.viewIfLoaded.window || vc.presentedViewController || CACurrentMediaTime()-last<1)return;
+    static __weak UIView *previousRoot;
+    static __weak id previousVideo;
+    static CFTimeInterval painted;
+    last=CACurrentMediaTime();
+    id video=CLDSafeKV(vc,@"currentPlayingAweme")?:CLDSafeKV(vc,@"currentAweme");
+    if(previousRoot!=vc.view || video!=previousVideo || last-painted>4 || utDim){
+        previousVideo=video;previousRoot=vc.view;painted=last;
+        UTSimple(vc.view);
+    }
     if(![CLDSettings.shared boolForKey:@"feed.resume"]){utPending=nil;return;}
     id model=CLDSafeKV(vc,@"currentPlayingAweme")?:CLDSafeKV(vc,@"currentAweme");
     NSString *item=UTVideoID(model),*author=UT8String(CLDSafeKV(CLDSafeKV(model,@"author"),@"uniqueID"));

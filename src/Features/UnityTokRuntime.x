@@ -200,3 +200,31 @@ static void UTJourneyStep(UIViewController *vc){
         %init(UTJourney3);
     }
 }
+
+extern void UT119MountLibrary(UIView *);
+%group UTStickerChat
+%hook AWEIMStickerPanelViewController
+- (void)viewDidLayoutSubviews {
+    %orig;
+    UT119MountLibrary(((UIViewController *)self).view);
+}
+%end
+%end
+%group UTStickerComment
+%hook UT119Board
+- (void)layoutSubviews {
+    %orig;
+    UT119MountLibrary((UIView *)self);
+}
+%end
+%end
+%ctor {
+    if(CLDModDisabled())return;
+    if(NSClassFromString(@"AWEIMStickerPanelViewController")){
+        %init(UTStickerChat);
+    }
+    Class board=NSClassFromString(@"_TtC17TikTokCommentImpl16StickerBoardView");
+    if(board && [board isSubclassOfClass:UIView.class]){
+        %init(UTStickerComment,UT119Board=board);
+    }
+}
