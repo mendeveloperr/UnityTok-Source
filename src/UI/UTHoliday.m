@@ -183,7 +183,7 @@ static void UTCheckHoliday(void) {
     NSDateComponents *c = [cal components:NSCalendarUnitMonth|NSCalendarUnitDay|NSCalendarUnitYear fromDate:NSDate.date];
     BOOL event = (c.year==2026 && c.month==12 && c.day==31) || (c.year==2027 && c.month==1 && c.day==1);
     NSUserDefaults *db = NSUserDefaults.standardUserDefaults;
-    BOOL surprise = event && [CLDSettings.shared boolForKey:@"winter.surprise"] && ![db boolForKey:@"ut.midnight.2027"];
+    BOOL surprise = event && ![db boolForKey:@"ut.midnight.2027"];
     if (!surprise && [db boolForKey:UTWelcomeKey()]) return;
     if (!surprise) {
         NSString *uid=UTAccount.shared.currentUID;

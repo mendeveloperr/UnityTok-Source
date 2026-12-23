@@ -100,6 +100,10 @@ static NSMapTable *utSimpleViews;
 static BOOL utDim;
 static NSHashTable<UIView *> *utRails,*utTops;
 static char utRailOffset,utRailAlpha,utDimAlpha;
+static CGFloat UTEyeOpacity(void){
+    NSNumber *value=[CLDSettings.shared objectForKey:@"ut.eye.percent"];
+    return 1-MIN(100,MAX(0,[value respondsToSelector:@selector(doubleValue)]?value.doubleValue:90))/100.;
+}
 static BOOL UTDimEnabled(void){
     return [CLDSettings.shared boolForKey:@"ut.eye"] && [NSUserDefaults.standardUserDefaults boolForKey:@"unitytok.eye.active"];
 }
@@ -110,7 +114,7 @@ static void UTDimView(UIView *v,BOOL on){
         objc_setAssociatedObject(v,&utDimAlpha,prior,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if(!prior)return;
-    CGFloat alpha=prior.doubleValue*(on?.15:1);
+    CGFloat alpha=prior.doubleValue*(on?UTEyeOpacity():1);
     if(fabs(v.alpha-alpha)>.001)v.alpha=alpha;
     if(!on)objc_setAssociatedObject(v,&utDimAlpha,nil,OBJC_ASSOCIATION_ASSIGN);
 }
@@ -217,8 +221,13 @@ static void UTSimple(UIView *root){
         NSValue *anchor=objc_getAssociatedObject(window,sel_registerName("utExpressiveTabsCenter"));
         if(anchor && fabs(anchor.CGPointValue.y-y)<22)y=anchor.CGPointValue.y;
         utEye.frame=CGRectMake(window.safeAreaInsets.left+6,y-22,44,44);
-        utEye.backgroundColor=[CLDTheme.shared.surface colorWithAlphaComponent:.95];
-        utEye.accessibilityValue=utDim?@"15%":@"100%";
+        NSDictionary *style=objc_getAssociatedObject(window,sel_registerName("utEyeStyle"));
+        utEye.backgroundColor=style[@"surface"]?:[CLDTheme.shared.surface colorWithAlphaComponent:.95];
+        utEye.layer.borderColor=[style[@"outline"] CGColor];
+        utEye.layer.borderWidth=[style[@"width"] doubleValue];
+        utEye.layer.shadowOpacity=0;
+        utEye.tintColor=utDim?CLDTheme.shared.accentBright:CLDTheme.shared.textPrimary;
+        utEye.accessibilityValue=utDim?[NSString stringWithFormat:@"Прозрачность %.0f%%",100*(1-UTEyeOpacity())]:@"Обычный вид";
         [utEye setImage:[UIImage systemImageNamed:utDim?@"eye.slash":@"eye"] forState:UIControlStateNormal];
     }
     for(UIView *v in utSimpleViews)v.alpha=[[utSimpleViews objectForKey:v] doubleValue];
@@ -230,7 +239,22 @@ static void UTSimple(UIView *root){
     if(!(simple||like||comment||save||share||avatar||utDim))return;
     if(!utSimpleViews)utSimpleViews=[NSMapTable weakToStrongObjectsMapTable];
     NSMutableArray *q=[root.subviews mutableCopy];
-    if(root.window && (utDim)){
+    if(root.window && utDim){
+        // The navigation search control belongs to the home container outside the video cell.
+        NSMutableArray *bars=[root.window.subviews mutableCopy];
+        for(NSUInteger i=0;i<bars.count && i<280;i++){
+            UIView *bar=bars[i];
+            if(bar==utEye || bar.hidden || [utTops containsObject:bar] || bar.alpha<.01)continue;
+            CGRect frame=[bar convertRect:bar.bounds toView:root.window];
+            if(CGRectGetMinY(frame)>root.window.safeAreaInsets.top+90)continue;
+            NSString *cls=NSStringFromClass(bar.class);
+            BOOL search=[cls containsString:@"SearchButton"] || [cls containsString:@"SearchEntrance"] || [cls containsString:@"SearchIcon"] ||
+                ([bar isKindOfClass:UIControl.class] && ([bar.accessibilityLabel isEqual:@"Поиск"] || [bar.accessibilityLabel isEqual:@"Search"]));
+            if(search && frame.size.height<90){
+                [utSimpleViews setObject:@(bar.alpha) forKey:bar];bar.alpha*=UTEyeOpacity();continue;
+            }
+            if(bars.count<280)[bars addObjectsFromArray:bar.subviews];
+        }
         for(UIView *s in root.window.subviews)if(s!=root && ![root isDescendantOfView:s] && [NSStringFromClass(s.class) containsString:@"TabBar"])[q addObject:s];
         for(UIView *parent=root.superview;parent;parent=parent.superview){
             for(UIView *s in parent.subviews)if([NSStringFromClass(s.class) containsString:@"TabBar"] && ![q containsObject:s])[q addObject:s];
@@ -240,16 +264,17 @@ static void UTSimple(UIView *root){
         UIView *v=q[i];NSString *name=NSStringFromClass(v.class);
         if(v.hidden || v.alpha<.01 || v==utEye || !v.window)continue;
 
-        if([utRails containsObject:v] || [utTops containsObject:v])continue;
+        if([utRails containsObject:v] || [utTops containsObject:v] || [utSimpleViews objectForKey:v])continue;
         BOOL top=[name containsString:@"SearchButton"]||[name containsString:@"LiveButton"];
         BOOL action=[name containsString:@"Interaction"]||[name containsString:@"Button"];
         BOOL hide=((simple||avatar)&&[name containsString:@"PlayInteractionUserAvatar"])||
         (simple&&([name containsString:@"PlayInteractionMusic"]||[name containsString:@"MusicTitle"]||[name containsString:@"MusicMarquee"]))||
         (action&&((like&&([name containsString:@"Digg"]||[name containsString:@"Like"]))||(comment&&[name containsString:@"Comment"])||(save&&([name containsString:@"Collect"]||[name containsString:@"Favorite"]))||(share&&[name containsString:@"Share"])));
-        BOOL fade=utDim&&(top||([v isKindOfClass:UIControl.class] && v.bounds.size.height<100)||[name containsString:@"TabBar"]||[name containsString:@"InteractionButton"]);
+        BOOL caption=[name containsString:@"PlayInteractionDescription"] || [name containsString:@"PlayInteractionAuthor"] || [name containsString:@"PhotoAlbumTag"] || [name containsString:@"PhotoModeTag"] || [name containsString:@"TitlePanelDescription"];
+        BOOL fade=utDim&&(caption||top||([v isKindOfClass:UIControl.class] && v.bounds.size.height<100)||[name containsString:@"TabBar"]||[name containsString:@"InteractionButton"]);
         if([utSimpleViews objectForKey:v])continue;
         if(fade)for(UIView *a=v.superview;a && a!=root;a=a.superview)if([utSimpleViews objectForKey:a]){fade=NO;break;}
-        if(hide||fade){[utSimpleViews setObject:@(v.alpha) forKey:v];v.alpha=hide?0:v.alpha*.15;}
+        if(hide||fade){[utSimpleViews setObject:@(v.alpha) forKey:v];v.alpha=hide?0:v.alpha*UTEyeOpacity();}
         if(!hide && q.count<900)[q addObjectsFromArray:v.subviews];
     }
 }

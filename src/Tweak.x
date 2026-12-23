@@ -119,7 +119,7 @@ BOOL CLDModDisabled(void);
             @"feed.themeScroll": @0,
             @"feed.themeScrollIntensity": @1,
             @"video.dynamic": @NO, @"video.blurLevel": @1,
-            @"feed.smartPause": @YES, @"theme.winter": @NO, @"winter.snow": @YES, @"winter.garland": @YES, @"winter.surprise": @YES,
+            @"feed.smartPause": @YES, @"theme.winter": @NO, @"winter.snow": @YES, @"winter.garland": @YES,
             @"particles.enabled": @([CLDSettings.shared integerForKey:@"particles.kind"] > 0),
             @"settings.screenshotMark": @NO,
             @"feed.cleanScreen": @NO,

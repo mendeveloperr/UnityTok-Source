@@ -190,7 +190,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
 }
 - (void)m3Knob {
     CLDTheme *t = CLDTheme.shared;
-    _knob.backgroundColor = self.on ? [UIColor colorWithWhite:1 alpha:0.96] : [t.textMuted colorWithAlphaComponent:0.95];
+    _knob.backgroundColor = self.on ? (t.design==CLDDesignTikTok?t.controlOnFg:[UIColor colorWithWhite:1 alpha:0.96]) : [t.textMuted colorWithAlphaComponent:0.95];
     _m3Check.tintColor = t.accentBright;
     _m3Check.alpha = self.on ? 1 : 0;
     _m3Check.frame = _knob.bounds;
@@ -484,7 +484,7 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
                                               attributes:@{NSFontAttributeName: [t bodyFontOfSize:14 weight:UIFontWeightRegular]} context:nil].size.height;
         return h > 22 ? 88 : 72;
     }
-    return 56;
+    return t.design==CLDDesignTikTok?66:56;
 }
 - (CLDRowTrailing)trailingKind { return _trailing; }
 - (BOOL)isOn { return _toggle.isOn; }
@@ -615,7 +615,7 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
     [self setNeedsLayout];
     BOOL m3 = CLDM3();
     // icons of rows: the text colour a little back (on-surface-variant)
-    _icon.tintColor = CLDMixColor(t.surface, t.textPrimary, 0.78);
+    _icon.tintColor = t.design==CLDDesignTikTok?t.accentBright:CLDMixColor(t.surface, t.textPrimary, 0.78);
     _highlight.backgroundColor = t.design == CLDDesignNothing ? [t.textPrimary colorWithAlphaComponent:0.06]
                                : [UIColor colorWithWhite:1 alpha:t.design == CLDDesignGlass ? 0.10 : 0.06];
     _highlight.layer.cornerRadius = (t.design == CLDDesignMaterial || t.design == CLDDesignTikTok) ? 0 : 12;
@@ -627,7 +627,8 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
     _valueLabel.font = [t bodyFontOfSize:14 weight:UIFontWeightRegular];
     _valueLabel.textColor = t.textMuted;
     [_toggle setNeedsLayout];
-    _info.tintColor = [CLDMixColor(t.textMuted, t.accentBright, 0.12) colorWithAlphaComponent:0.9];
+    _info.tintColor = t.accentBright;
+    _disc.tintColor=t.accentBright;
     _chevron.tintColor = t.textMuted;
     _separator.backgroundColor = (t.design == CLDDesignMaterial || t.design == CLDDesignTikTok) ? [UIColor colorWithWhite:1 alpha:0.06] : t.hairline;
     _title.font = t.design == CLDDesignNothing ? [t bodyFontOfSize:15 weight:UIFontWeightMedium] : _title.font;
@@ -739,7 +740,7 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
     // 2.1.31 (owner: «убери значок в начале функций, по типу у конаты заяц, замени их на разные формы Material 3»): a row
     // starts with a Material 3 Expressive shape of its own (cookie, four-leaf, eight-leaf, burst, sunny — the same one
     // for the same row every time), in the accent's tonal colour, no picture in it.
-    BOOL hasIcon = _keepsIcon && _icon.image != nil;
+    BOOL hasIcon = (_keepsIcon || CLDTheme.shared.design==CLDDesignTikTok) && _icon.image != nil;
     _icon.hidden = !hasIcon;
     _chip.hidden = hasIcon || !_symbolName.length;
     if (hasIcon) _icon.frame = CGRectMake(pad, (top - 24) / 2, 24, 24);
@@ -838,14 +839,17 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
 - (void)setChosen:(NSInteger)chosen { _chosen = chosen; [self paint]; [self setNeedsLayout]; }
 - (void)paint {
     CLDTheme *t = CLDTheme.shared;
+    BOOL expressive=t.design==CLDDesignTikTok;
+    _outline.hidden=expressive;
     _outline.strokeColor = [t.textMuted colorWithAlphaComponent:0.6].CGColor;
-    _fill.backgroundColor = CLDMixColor(t.surface, t.accentBright, 0.32);
+    _fill.backgroundColor = expressive?t.accentBright:CLDMixColor(t.surface, t.accentBright, 0.32);
     for (UIView *line in _lines) line.backgroundColor = [t.textMuted colorWithAlphaComponent:0.6];
     for (NSUInteger i = 0; i < _parts.count; i++) {
         BOOL on = (NSInteger)i == _chosen;
         _parts[i].text = on ? [@"✓ " stringByAppendingString:_labels[i]] : _labels[i];
         _parts[i].font = [t bodyFontOfSize:14 weight:UIFontWeightMedium];
-        _parts[i].textColor = t.textPrimary;
+        _parts[i].textColor = expressive && on?t.controlOnFg:t.textPrimary;
+        if(expressive)_parts[i].backgroundColor=on?UIColor.clearColor:t.surface2;
     }
 }
 - (void)layoutSubviews {
@@ -858,6 +862,14 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
     for (NSUInteger i = 0; i < _lines.count; i++) _lines[i].frame = CGRectMake((i + 1) * w - 0.5, 0, 1, H);
     if (_chosen >= 0 && _chosen < (NSInteger)_parts.count) _fill.frame = CGRectMake(_chosen * w, 0, w, H);
     _fill.hidden = _chosen < 0 || _chosen >= (NSInteger)_parts.count;
+    if(CLDTheme.shared.design==CLDDesignTikTok){
+        for(UIView *line in _lines)line.hidden=YES;
+        for(NSUInteger i=0;i<_parts.count;i++){
+            UILabel *part=_parts[i];part.clipsToBounds=YES;part.layer.cornerRadius=7;
+            part.frame=CGRectMake(i*w+1.5,0,MAX(1,w-3),H);
+        }
+        _fill.frame=CGRectInset(_fill.frame,1.5,0);_fill.layer.cornerRadius=H/2;
+    }
 }
 - (void)tapped:(UIControl *)c forEvent:(UIEvent *)e {
     CGPoint p = [e.allTouches.anyObject locationInView:self];

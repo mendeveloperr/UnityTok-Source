@@ -36,7 +36,7 @@ static UIColor *CLDOnAccent(UIColor *a) {
         [self addSubview:_dim];
         _card = [UIView new];
         _card.backgroundColor = t.surface2;
-        _card.layer.cornerRadius = nothing ? 12 : 28;
+        _card.layer.cornerRadius = nothing ? 12 : t.design==CLDDesignTikTok?32:28;
         _card.layer.borderWidth = nothing ? 1 : 0;
         _card.layer.borderColor = [t.accentBright colorWithAlphaComponent:0.6].CGColor;
         _card.layer.cornerCurve = kCACornerCurveContinuous;
@@ -58,7 +58,8 @@ static UIColor *CLDOnAccent(UIColor *a) {
         _details.numberOfLines = 0;
         _picture = [[UIImageView alloc] initWithImage:icon];
         _picture.contentMode = UIViewContentModeScaleAspectFit;
-        _picture.tintColor = tint ?: t.accentBright;
+        _picture.tintColor = t.accentBright;
+        _card.tintColor=t.accentBright;
         _picture.hidden = icon == nil;
         UIColor *acc = t.accentBright;
         _ok = [UIButton buttonWithType:UIButtonTypeSystem];

@@ -154,13 +154,12 @@ static BOOL CLDAppearanceLight(void) {
 - (BOOL)nothingLight { return CLDDesignNow() == CLDDesignNothing && CLDAppearanceLight(); }
 - (UIColor *)nothingRed { return [CLDTheme colorFromHex:0xD71921]; }
 - (UIColor *)controlOn {
-    if (CLDDesignNow() == CLDDesignNothing) return self.textPrimary;   // monochrome: ink on paper
     return self.accentBright;
 }
 - (UIColor *)controlOnFg {
-    if (CLDDesignNow() == CLDDesignNothing) return self.bg;
-    if (CLDDesignNow() == CLDDesignGlass) return UIColor.whiteColor;
-    return self.bg;
+    CGFloat r=0,g=0,b=0,a=1;
+    [self.accentBright getRed:&r green:&g blue:&b alpha:&a];
+    return .299*r+.587*g+.114*b>.56?[UIColor colorWithWhite:.075 alpha:1]:UIColor.whiteColor;
 }
 
 + (BOOL)hasNativeGlass { return NSClassFromString(@"UIGlassEffect") != nil; }

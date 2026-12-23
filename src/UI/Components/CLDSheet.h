@@ -7,6 +7,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+FOUNDATION_EXPORT UISlider *UTSettingsSlider(void);
+
 @interface CLDSheet : UIViewController
 
 @property (nonatomic, readonly, getter=isClosing) BOOL closing;   // 0.84: on its way out

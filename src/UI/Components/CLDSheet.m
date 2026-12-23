@@ -7,6 +7,59 @@
 #import "CLDTheme.h"
 #import "CLDSurfaceView.h"
 
+// Material slider geometry in points. Keep UISlider tracking, VoiceOver and RTL.
+@interface UTExpressiveSlider : UISlider
+@end
+@implementation UTExpressiveSlider {
+    CALayer *_activeRail,*_inactiveRail,*_stop;
+}
+- (instancetype)initWithFrame:(CGRect)frame {
+    if((self=[super initWithFrame:frame])){
+        UIImage *clear=[[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(2,2)] imageWithActions:^(UIGraphicsImageRendererContext *ctx){}];
+        [self setMinimumTrackImage:clear forState:UIControlStateNormal];
+        [self setMaximumTrackImage:clear forState:UIControlStateNormal];
+        UIColor *ink=CLDTheme.shared.accentBright;
+        for(NSNumber *pressed in @[@NO,@YES]){
+            CGFloat width=pressed.boolValue?2:4;
+            UIImage *thumb=[[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(16,44)] imageWithActions:^(UIGraphicsImageRendererContext *ctx){
+                [ink setFill];[[UIBezierPath bezierPathWithRoundedRect:CGRectMake(8-width/2,0,width,44) cornerRadius:width/2] fill];
+            }];
+            [self setThumbImage:thumb forState:pressed.boolValue?UIControlStateHighlighted:UIControlStateNormal];
+        }
+        _activeRail=[CALayer layer];_inactiveRail=[CALayer layer];_stop=[CALayer layer];
+        for(CALayer *part in @[_activeRail,_inactiveRail,_stop])[self.layer insertSublayer:part atIndex:0];
+        _stop.zPosition=1;
+        _activeRail.backgroundColor=_stop.backgroundColor=ink.CGColor;
+        _inactiveRail.backgroundColor=[ink colorWithAlphaComponent:.22].CGColor;
+        _stop.cornerRadius=2;
+        [self addTarget:self action:@selector(setNeedsLayout) forControlEvents:UIControlEventValueChanged];
+    }
+    return self;
+}
+- (CGSize)intrinsicContentSize {return CGSizeMake(UIViewNoIntrinsicMetric,48);}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGRect track=[self trackRectForBounds:self.bounds];
+    CGFloat x=CGRectGetMidX([self thumbRectForBounds:self.bounds trackRect:track value:self.value]);
+    CGFloat y=CGRectGetMidY(self.bounds),w=self.bounds.size.width;
+    BOOL rtl=self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
+    CALayer *left=rtl?_inactiveRail:_activeRail,*right=rtl?_activeRail:_inactiveRail;
+    [CATransaction begin];[CATransaction setDisableActions:YES];
+    left.frame=CGRectMake(0,y-8,MAX(0,x-8),16);
+    right.frame=CGRectMake(x+8,y-8,MAX(0,w-x-8),16);
+    left.cornerRadius=right.cornerRadius=8;
+    left.maskedCorners=kCALayerMinXMinYCorner|kCALayerMinXMaxYCorner;
+    right.maskedCorners=kCALayerMaxXMinYCorner|kCALayerMaxXMaxYCorner;
+    _stop.frame=CGRectMake(rtl?6:w-10,y-2,4,4);
+    _stop.hidden=_inactiveRail.bounds.size.width<16;
+    [CATransaction commit];
+}
+@end
+UISlider *UTSettingsSlider(void){
+    if(CLDTheme.shared.design==CLDDesignTikTok)return [[UTExpressiveSlider alloc]initWithFrame:CGRectZero];
+    UISlider *s=[UISlider new];s.minimumTrackTintColor=CLDTheme.shared.accentBright;return s;
+}
+
 // ---- block target/action (controls keep their blocks alive) ----
 
 @interface CLDBlockTarget : NSObject
@@ -51,7 +104,7 @@ static UIColor *CLDRowFill(void) {
         CLDTheme *t = CLDTheme.shared;
         _fill = [UIView new];
         _fill.backgroundColor = CLDRowFill();
-        _fill.layer.cornerRadius = 14;
+        _fill.layer.cornerRadius = t.design==CLDDesignTikTok?22:14;
         _fill.layer.cornerCurve = kCACornerCurveContinuous;
         _fill.userInteractionEnabled = NO;
         _fill.translatesAutoresizingMaskIntoConstraints = NO;
@@ -130,10 +183,10 @@ static UIButton *CLDSecondaryButton(NSString *title) {
     CLDTheme *t = CLDTheme.shared;
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     [b setTitle:title forState:UIControlStateNormal];
-    [b setTitleColor:t.textPrimary forState:UIControlStateNormal];
+    [b setTitleColor:t.accentBright forState:UIControlStateNormal];
     b.titleLabel.font = [t bodyFontOfSize:16 weight:UIFontWeightSemibold];
-    b.backgroundColor = CLDRowFill();
-    b.layer.cornerRadius = 16;
+    b.backgroundColor = [t.accentBright colorWithAlphaComponent:.12];
+    b.layer.cornerRadius = t.design==CLDDesignTikTok?26:16;
     b.layer.cornerCurve = kCACornerCurveContinuous;
     [b.heightAnchor constraintEqualToConstant:52].active = YES;
     return b;
@@ -153,7 +206,8 @@ static UIButton *CLDSecondaryButton(NSString *title) {
 - (instancetype)initWithNumber:(NSUInteger)n {
     if ((self = [super initWithFrame:CGRectZero])) {
         CLDTheme *t = CLDTheme.shared;
-        self.layer.cornerRadius = 14;
+        self.layer.cornerRadius = t.design==CLDDesignTikTok?20:14;
+        f.layer.borderColor=[t.accentBright colorWithAlphaComponent:.6].CGColor;f.layer.borderWidth=1;
         self.layer.cornerCurve = kCACornerCurveContinuous;
         self.clipsToBounds = YES;
         self.backgroundColor = CLDRowFill();
@@ -331,6 +385,7 @@ BOOL (^CLDSheetInlineOptions)(UIViewController *, NSString *, NSArray<NSString *
     [v addSubview:_dim];
 
     _card = [[CLDSurfaceView alloc] initWithRadius:t.design == CLDDesignNothing ? 20 : t.design == CLDDesignTikTok ? 38 : t.design == CLDDesignGlass ? 34 : 30];
+    _card.tintColor=t.accentBright;
     _card.elevated = YES;
     _card.translatesAutoresizingMaskIntoConstraints = NO;
     _card.accessibilityViewIsModal = YES;
@@ -747,12 +802,14 @@ static void CLDMark(CLDSheetRow *row, BOOL on, BOOL animated) {
         big.textColor = t.controlOn;
         big.textAlignment = NSTextAlignmentCenter;
 
-        UISlider *slider = [UISlider new];
+        UISlider *slider = UTSettingsSlider();
         slider.minimumValue = min;
         slider.maximumValue = max;
         slider.value = last;
-        slider.minimumTrackTintColor = t.controlOn;
-        slider.maximumTrackTintColor = [UIColor colorWithWhite:1 alpha:0.12];
+        if(t.design!=CLDDesignTikTok){
+            slider.minimumTrackTintColor = t.accentBright;
+            slider.maximumTrackTintColor = [t.accentBright colorWithAlphaComponent:.22];
+        }
         slider.accessibilityLabel = title;
 
         UILabel *lo = [UILabel new], *hi = [UILabel new];
@@ -850,7 +907,7 @@ static void CLDMark(CLDSheetRow *row, BOOL on, BOOL animated) {
         [items enumerateObjectsUsingBlock:^(NSString *name, NSUInteger i, BOOL *stop) {
             UISwitch *sw = [UISwitch new];
             sw.on = i < states.count && states[i].boolValue;
-            sw.onTintColor = t.controlOn;
+            sw.onTintColor = t.accentBright;
             CLDSheetRow *row = [[CLDSheetRow alloc] initWithTitle:name lead:(i < leads.count ? leads[i] : nil) trailing:sw];
             row.tag = (NSInteger)i;
             row.accessibilityValue = sw.on ? CLDL(@"включено") : CLDL(@"выключено");
@@ -888,7 +945,8 @@ static void CLDMark(CLDSheetRow *row, BOOL on, BOOL animated) {
         f.textColor = t.textPrimary;
         f.tintColor = t.accentBright;
         f.backgroundColor = [UIColor colorWithWhite:1 alpha:0.07];
-        f.layer.cornerRadius = 14;
+        f.layer.cornerRadius = t.design==CLDDesignTikTok?20:14;
+        f.layer.borderColor=[t.accentBright colorWithAlphaComponent:.6].CGColor;f.layer.borderWidth=1;
         f.layer.cornerCurve = kCACornerCurveContinuous;
         f.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 14, 1)];
         f.leftViewMode = UITextFieldViewModeAlways;

@@ -72,6 +72,35 @@ static void UTPlacePart(UIView *v, CGFloat dx,CGFloat scale) {
     objc_setAssociatedObject(v,&utPlacedX,(dx || scale!=1) ? [NSValue valueWithCGAffineTransform:placed] : nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 static void UTMoveX(UIView *v,CGFloat dx){UTPlacePart(v,dx,1);}
+// Only clear flat avatar-sized backing layers. Preserve image contents and small badges.
+static BOOL CLDNeutral(UIColor *c, CGFloat *alphaOut);
+static void UTProfileAvatarBackdrop(UIView *side,BOOL active){
+    static char savedKey;
+    NSMapTable *saved=objc_getAssociatedObject(side,&savedKey);
+    if(!active){
+        for(CALayer *layer in saved)if(!layer.backgroundColor)layer.backgroundColor=((UIColor *)[saved objectForKey:layer]).CGColor;
+        objc_setAssociatedObject(side,&savedKey,nil,OBJC_ASSOCIATION_ASSIGN);
+        return;
+    }
+    if(!saved){
+        saved=[NSMapTable weakToStrongObjectsMapTable];
+        objc_setAssociatedObject(side,&savedKey,saved,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    NSMutableArray<CALayer *> *layers=[NSMutableArray arrayWithObject:side.layer];
+    CGFloat width=side.bounds.size.width;
+    for(NSUInteger i=0;i<layers.count && i<72;i++){
+        CALayer *layer=layers[i];
+        if(layer.sublayers.count)[layers addObjectsFromArray:layer.sublayers];
+        CGSize s=layer.bounds.size;
+        if(s.width<width*.62 || s.width>width*1.16 || fabs(s.width-s.height)>12 ||
+           [layer isKindOfClass:CAShapeLayer.class] || !layer.backgroundColor)continue;
+        UIColor *fill=[UIColor colorWithCGColor:layer.backgroundColor];
+        CGFloat alpha=0;
+        if(!CLDNeutral(fill,&alpha) || alpha<.12)continue;
+        [saved setObject:fill forKey:layer];
+        layer.backgroundColor=NULL;
+    }
+}
 static void CLDApplySide(id comp, UIView *header) {
     if (!utHeaders) utHeaders = [NSHashTable weakObjectsHashTable];
     [utHeaders addObject:header];
@@ -128,6 +157,7 @@ static void CLDApplySide(id comp, UIView *header) {
     static char surfaceKey;
     UIView *surface=objc_getAssociatedObject(header,&surfaceKey);
     BOOL modern=[CLDSettings.shared boolForKey:@"ut.profile"];
+    UTProfileAvatarBackdrop(side,modern);
     surface.hidden=!modern || !main;
     if (!want) { UTMoveX(side,0); if (main) UTMoveX(main,0); return; }
     CGFloat W=side.superview.bounds.size.width, sw=side.bounds.size.width;
@@ -135,7 +165,7 @@ static void CLDApplySide(id comp, UIView *header) {
     if (W < sw+35) return;
     CGFloat mw = main.bounds.size.width;
     if(modern && main && mw>40 && W>210){
-        CGFloat avatar=MIN(sw,MIN(86,W*.218));
+        CGFloat avatar=MIN(sw,MIN(92,W*.225));
         CGFloat available=W-avatar-38;
         CGFloat textScale=MIN(1,available/mw);
         UTPlacePart(side,13+avatar*.5-sx,avatar/sw);
@@ -148,7 +178,15 @@ static void CLDApplySide(id comp, UIView *header) {
         UIView *parent=side.superview;
         if(surface.superview!=parent)[parent insertSubview:surface atIndex:0];
         CGRect unionBox=CGRectUnion(side.frame,main.frame);
-        surface.frame=CGRectMake(4,CGRectGetMinY(unionBox)-7,W-8,unionBox.size.height+14);
+        CGFloat topPad=MIN(17,MAX(7,CGRectGetMinY(unionBox)+4));
+        CGFloat bottomPad=15;
+        UIView *cta=CLDCompView(CLDSafeKV(comp,@"ctaComponent"));
+        if(cta && !cta.hidden && cta.window==header.window){
+            CGRect buttons=[cta convertRect:cta.bounds toView:parent];
+            if(CGRectGetMinY(buttons)>CGRectGetMaxY(unionBox))
+                bottomPad=MIN(bottomPad,MAX(3,CGRectGetMinY(buttons)-CGRectGetMaxY(unionBox)-5));
+        }
+        surface.frame=CGRectMake(4,CGRectGetMinY(unionBox)-topPad,W-8,unionBox.size.height+topPad+bottomPad);
         surface.layer.cornerRadius=MIN(32,surface.bounds.size.height*.32);
         surface.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.115];
         surface.hidden=NO;

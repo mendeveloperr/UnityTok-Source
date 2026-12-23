@@ -377,6 +377,11 @@ static void CLDStyleTopTabs(UIView *host) {
         pill.backgroundColor=[th.accentBright colorWithAlphaComponent:.28].CGColor;
         if(under){utUnderline=under;utOriginalOpacity=under.layer.opacity;under.layer.opacity=0;}
     }
+    if(draw.window && capsule.backgroundColor){
+        UIColor *surface=[UIColor colorWithCGColor:capsule.backgroundColor];
+        UIColor *outline=capsule.borderColor?[UIColor colorWithCGColor:capsule.borderColor]:UIColor.clearColor;
+        objc_setAssociatedObject(draw.window,sel_registerName("utEyeStyle"),@{@"surface":surface,@"outline":outline,@"width":@(capsule.borderWidth)},OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     if (placed && UTFeel()!=2 && !NO /* 2.1.31: Reduce Motion does not change the mod (owner) */) {
         for (NSArray *pr in @[@[capsule, capFrom ?: NSNull.null], @[pill, pillFrom ?: NSNull.null]]) {
             CALayer *l = pr[0]; id from = pr[1];
