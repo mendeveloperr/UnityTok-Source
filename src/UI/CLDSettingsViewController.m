@@ -1611,8 +1611,8 @@ static AVAudioPlayer *gMeow;
         disc.transform=CGAffineTransformMakeRotation(.58);
         art.tintColor=[fg colorWithAlphaComponent:.58];art.transform=CGAffineTransformMakeScale(.55,.55);
     }else if(theme.design==CLDDesignTikTok){
-        tile.layer.cornerRadius=9;art.tintColor=[theme.accentBright colorWithAlphaComponent:.55];
-        art.transform=CGAffineTransformMakeScale(.48,.48);
+        tile.layer.cornerRadius=i%2?34:22;art.tintColor=[theme.accentBright colorWithAlphaComponent:.55];
+        art.transform=CGAffineTransformMakeRotation(i%2?.13:-.13);
     }
     [self utFloat:tile index:i];
     return tile;
@@ -4725,8 +4725,12 @@ NSString *CLDUIDump(void) {
 // 0.85: a small preview of each design system for the picker.
 - (UIImage *)designPreview:(NSInteger)i {
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];
-    UIColor *acc = i==3 ? [CLDTheme colorFromHex:0x777D89] : i == 2 ? [CLDTheme colorFromHex:0xA7E8B0] : CLDTheme.shared.accentBright;
+    UIColor *acc = i==3 ? CLDTheme.shared.accentBright : i == 2 ? [CLDTheme colorFromHex:0xA7E8B0] : CLDTheme.shared.accentBright;
     return [r imageWithActions:^(__unused UIGraphicsImageRendererContext *c) {
+        if(i==3){
+            [acc setFill];[[CLDShapes sparkPathInRect:CGRectMake(1,1,28,28) lobes:9 amplitude:.12] fill];
+            [CLDTheme.shared.bg setFill];[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(10,10,10,10)] fill];return;
+        }
         if (i == 1) {
             UIColor *ink = CLDTheme.shared.textPrimary;
             [[ink colorWithAlphaComponent:0.14] setFill];

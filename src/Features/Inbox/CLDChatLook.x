@@ -131,6 +131,7 @@ static void CLDChatLookApply(UIViewController *vc) {
     UIColor *tonal = [UIColor colorWithRed:sv + (ar - sv) * mixA green:sv + (ag - sv) * mixA blue:sv + (ab - sv) * mixA alpha:0.97];
     // the reference's chat: the back button, the input and the round buttons by it on a neutral surface, call · menu in the accent
     UIColor *plain = dark ? [UIColor colorWithWhite:0.16 alpha:0.96] : [UIColor colorWithWhite:0.93 alpha:0.97];
+    if(t.design==CLDDesignTikTok)plain=tonal;
     BOOL glass = t.design == CLDDesignGlass;
     // 2.1.6 (owner: «новый вид чатов делает обои в чатах чёрными, хотя должен менять только интерфейс»): the page itself
     // (and with it the chat's wallpaper) is left alone; only the input, the header's buttons and the bubbles change.

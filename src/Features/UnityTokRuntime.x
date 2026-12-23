@@ -147,7 +147,7 @@ static void UT119Skip(UIView *view){
 %end
 %end
 %ctor {
-    if(NSClassFromString(@"AWENewUserJourneyInterestChooseViewController")){
+    if(!CLDModDisabled() && NSClassFromString(@"AWENewUserJourneyInterestChooseViewController")){
         %init(UT119Journey);
     }
 }

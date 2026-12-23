@@ -365,7 +365,7 @@ static void CLDStyleTopTabs(UIView *host) {
     if (th.design==CLDDesignTikTok) {
         capsule.backgroundColor=[UIColor colorWithWhite:.06 alpha:.64].CGColor;
         capsule.borderWidth=.75; capsule.borderColor=[th.accentBright colorWithAlphaComponent:.48].CGColor;
-        capsule.cornerRadius=MIN(14,h/2);
+        capsule.cornerRadius=h/2;
         target=CGRectMake(MAX(CGRectGetMinX(cap)+2,MIN(CGRectGetMaxX(cap)-38,CGRectGetMidX(selRect)-18)),CGRectGetMaxY(selRect)+1,36,3);
         pill.cornerRadius=1.25;
         pill.backgroundColor=th.accentBright.CGColor;
