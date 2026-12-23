@@ -1831,7 +1831,17 @@ static AVAudioPlayer *gMeow;
     CLDTheme *t = CLDTheme.shared;
     NSArray *designs = @[UIFontDescriptorSystemDesignDefault, UIFontDescriptorSystemDesignRounded, UIFontDescriptorSystemDesignSerif, UIFontDescriptorSystemDesignMonospaced];
     NSInteger fam = [CLDSettings.shared integerForKey:@"font.family"];
+    CGFloat ratio=[self fontScalePct]/100.;
+    UIFont *custom=nil;
+    if(fam==4 && self.subpage && self.customFontName.length){
+        NSURL *url=[[self fontsDir] URLByAppendingPathComponent:self.customFontName.lastPathComponent];
+        CFArrayRef descriptors=CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url);
+        if(descriptors && CFArrayGetCount(descriptors))custom=(__bridge_transfer UIFont *)CTFontCreateWithFontDescriptor((CTFontDescriptorRef)CFArrayGetValueAtIndex(descriptors,0),16,NULL);
+        if(descriptors)CFRelease(descriptors);
+    }
     UIFont *(^face)(CGFloat, UIFontWeight) = ^UIFont *(CGFloat sz, UIFontWeight w) {
+        sz*=ratio;
+        if(custom)return [custom fontWithSize:sz];
         UIFontDescriptor *d = [[UIFont systemFontOfSize:sz weight:w].fontDescriptor fontDescriptorWithDesign:fam >= 0 && fam < (NSInteger)designs.count ? designs[fam] : UIFontDescriptorSystemDesignDefault];
         return d ? [UIFont fontWithDescriptor:d size:sz] : [UIFont systemFontOfSize:sz weight:w];
     };
@@ -1840,18 +1850,18 @@ static AVAudioPlayer *gMeow;
     big.text = @"UnityTok";
     big.font = face(30, UIFontWeightBold);
     big.textColor = t.textPrimary;
-    big.frame = CGRectMake(4, 4, 280, 38);
+    big.frame = CGRectMake(4, 4, 280, ceil(38*ratio));
     big.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     UILabel *line = [UILabel new];
     line.text = CLDL(@"Съешь же ещё этих мягких французских булок");
     line.font = face(15, UIFontWeightRegular);
     line.textColor = t.textMuted;
     line.numberOfLines = 2;
-    line.frame = CGRectMake(4, 46, 280, 40);
+    line.frame = CGRectMake(4, CGRectGetMaxY(big.frame)+4, 280, ceil(44*ratio));
     line.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [box addSubview:big];
     [box addSubview:line];
-    return [self previewRow:box height:90];
+    return [self previewRow:box height:CGRectGetMaxY(line.frame)+4];
 }
 // 2.1.30: the owner's cat stands in for the pictures of the previews (an author on the phone, the avatar); one cat for
 // each opening of the menu.
@@ -2056,6 +2066,7 @@ static UIImage *CLDAaImage(UIFont *f) {
         [CLDSettings.shared setInteger:i forKey:@"font.family"];
         [CLDSettings.shared setBool:YES forKey:kFlagGlobalFont];
         [ws askFontRestartWhenFree:0];
+        dispatch_async(dispatch_get_main_queue(),^{[ws rebuild];});
         (void)wt;
     };
     for (UIView *t in tiles.subviews) for (UIView *iv in t.subviews) if ([iv isKindOfClass:UIImageView.class]) ((UIImageView *)iv).tintColor = CLDTheme.shared.textPrimary;
@@ -3443,10 +3454,10 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     // the section. The outline colour row is gone with the outline itself (removed in 2.1.4).
     [self addSection:CLDL(@"Профиль") rows:@[
         [self groupRow:CLDL(@"Аватар")],
-        [self avatarPreviewRow],
         [self fn:[self toggleRow:@"person.crop.circle" title:CLDL(@"Форма аватара") subtitle:CLDL(@"у всех аватарок — только на этом устройстве") key:kFlagAvatarShape]
              key:kFlagAvatarShape options:@[
             [self groupRow:CLDL(@"Форма")],
+            [self avatarPreviewRow],
             [self shapeTilesRow],
             [self toggleRow:@"photo.artframe" title:CLDL(@"Форма у баннеров") subtitle:CLDL(@"фон шапки профиля тоже в форме аватара") key:@"avatar.banners"],
             [self groupRow:CLDL(@"Вращение")],
@@ -3480,6 +3491,8 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
                 // Only save: a restart prompt presented from this closing sheet raced its
                 // dismissal. The «Перезагрузить» row applies it.
                 [CLDSettings.shared setInteger:lroundf(v) forKey:@"font.scalePct"];
+                [NSObject cancelPreviousPerformRequestsWithTarget:ws selector:@selector(rebuild) object:nil];
+                [ws performSelector:@selector(rebuild) withObject:nil afterDelay:.12];
                 [CLDSettings.shared setBool:YES forKey:kFlagGlobalFont];
             }];
         }],
@@ -3606,10 +3619,11 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
             [self choiceRow:@"drop" title:@"Интенсивность" key:@"fun.blurStrength" labels:@[@"Обычная",@"Лёгкая",@"Сильная"]],
             [self choiceRow:@"timer" title:@"Затухание" key:@"fun.blurDecay" labels:@[@"Плавное",@"Быстрое",@"Долгое"]]
         ]],
-            [self toggleRow:@"cube" title:CLDL(@"Анимация загрузки")
-                 subtitle:CLDL(@"Кольцо, волна или вращающаяся фигура") key:@"loader.unitytok"],
-        [self choiceRow:@"circle.dashed" title:@"Индикатор" key:@"loader.style" labels:@[@"Кольцо",@"Волна",@"Фигура"]],
-        [self utLoaderSample],
+        [self fn:[self toggleRow:@"cube" title:CLDL(@"Анимация загрузки")
+                 subtitle:CLDL(@"Кольцо, волна или вращающаяся фигура") key:@"loader.unitytok"] key:@"loader.unitytok" options:@[
+            [self choiceRow:@"circle.dashed" title:@"Индикатор" key:@"loader.style" labels:@[@"Кольцо",@"Волна",@"Фигура"]],
+            [self utLoaderSample]
+        ]],
         pro, dots,
     ]];
     [self addSection:CLDL(@"Профиль") rows:@[
