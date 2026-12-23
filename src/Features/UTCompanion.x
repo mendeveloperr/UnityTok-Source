@@ -210,8 +210,9 @@ static void UTSimple(UIView *root){
     else {
         if(!utEye){
             utEye=[UIButton buttonWithType:UIButtonTypeSystem];
-            utEye.tintColor=UIColor.whiteColor;utEye.backgroundColor=UIColor.clearColor;utEye.layer.shadowOpacity=.85;utEye.layer.shadowRadius=3;utEye.layer.shadowOffset=CGSizeZero;
-            utEye.layer.cornerRadius=22;utEye.accessibilityLabel=@"Прозрачность кнопок";
+            utEye.tintColor=UIColor.whiteColor;
+            utEye.backgroundColor=UIColor.clearColor;
+            utEye.accessibilityLabel=@"Кнопка Прозрачности";
             [utEye addAction:[UIAction actionWithHandler:^(UIAction *a){if(![CLDSettings.shared boolForKey:@"ut.eye"]||!utEyeRoot.window)return;[NSUserDefaults.standardUserDefaults setBool:!utDim forKey:@"unitytok.eye.active"];UTSimple(utEyeRoot);}] forControlEvents:UIControlEventTouchUpInside];
         }
         UIWindow *window=root.window;
@@ -221,14 +222,10 @@ static void UTSimple(UIView *root){
         NSValue *anchor=objc_getAssociatedObject(window,sel_registerName("utExpressiveTabsCenter"));
         if(anchor && fabs(anchor.CGPointValue.y-y)<22)y=anchor.CGPointValue.y;
         utEye.frame=CGRectMake(window.safeAreaInsets.left+6,y-22,44,44);
-        NSDictionary *style=objc_getAssociatedObject(window,sel_registerName("utEyeStyle"));
-        utEye.backgroundColor=style[@"surface"]?:[CLDTheme.shared.surface colorWithAlphaComponent:.95];
-        utEye.layer.borderColor=[style[@"outline"] CGColor];
-        utEye.layer.borderWidth=[style[@"width"] doubleValue];
         utEye.layer.shadowOpacity=0;
-        utEye.tintColor=utDim?CLDTheme.shared.accentBright:CLDTheme.shared.textPrimary;
+        utEye.layer.borderWidth=0;
         utEye.accessibilityValue=utDim?[NSString stringWithFormat:@"Прозрачность %.0f%%",100*(1-UTEyeOpacity())]:@"Обычный вид";
-        [utEye setImage:[UIImage systemImageNamed:utDim?@"eye.slash":@"eye"] forState:UIControlStateNormal];
+        [utEye setImage:[UIImage systemImageNamed:utDim?@"eye.slash":@"eye" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:23 weight:UIImageSymbolWeightRegular]] forState:UIControlStateNormal];
     }
     for(UIView *v in utSimpleViews)v.alpha=[[utSimpleViews objectForKey:v] doubleValue];
     [utSimpleViews removeAllObjects];

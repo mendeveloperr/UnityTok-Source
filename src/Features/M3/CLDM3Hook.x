@@ -2476,7 +2476,7 @@ static void CLDResyncSoon(id tbc) {
 
 static const void *kPlateKey = &kPlateKey;
 
-static NSSet<NSString *> *CLDCounterWords(void) {
+NSSet<NSString *> *UTProfileCounterWords(void) {
     static NSSet *set;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -2490,7 +2490,7 @@ static void CLDFindCounters(UIView *v, CGFloat maxY, int depth, NSMutableArray<U
     if (depth < 0 || v.hidden || v.alpha < 0.01) return;
     if ([v isKindOfClass:UILabel.class]) {
         NSString *t = [((UILabel *)v).text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].lowercaseString;
-        if (t && [CLDCounterWords() containsObject:t] && CGRectGetMinY([v convertRect:v.bounds toView:nil]) < maxY) [out addObject:v];
+        if (t && [UTProfileCounterWords() containsObject:t] && CGRectGetMinY([v convertRect:v.bounds toView:nil]) < maxY) [out addObject:v];
         return;
     }
     for (UIView *s in v.subviews) CLDFindCounters(s, maxY, depth - 1, out);
@@ -2506,6 +2506,7 @@ static UIView *CLDCommonAncestor(NSArray<UIView *> *views) {
 }
 
 static const void *kPlateShrunkKey = &kPlateShrunkKey;
+extern BOOL UTHasProfileCard(UIView *header);
 static void CLDProfilePlate(UIViewController *vc) {
     if (!vc.isViewLoaded || !vc.view.window) return;
     UIView *plate = objc_getAssociatedObject(vc, kPlateKey);
@@ -2536,6 +2537,9 @@ static void CLDProfilePlate(UIViewController *vc) {
         }]];
     }
     if (labels.count < 3) { plate.hidden = YES; return; }
+    for(UIView *ancestor=labels.firstObject.superview;ancestor;ancestor=ancestor.superview){
+        if(UTHasProfileCard(ancestor)){plate.hidden=YES;return;}
+    }
     UIView *host = CLDCommonAncestor(labels);
     if (!host) { plate.hidden = YES; return; }
     // The three captions plus their numbers: the real number label right above each caption

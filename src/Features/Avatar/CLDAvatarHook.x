@@ -122,7 +122,16 @@ static int CLDURLIsAvatar(UIImageView *iv) {
     return [path containsString:@"-avt-"] || [path containsString:@"/avatar"];
 }
 
+static BOOL UTProfileCircle(UIView *v){
+    if(![CLDSettings.shared boolForKey:@"ut.profile"])return NO;
+    for(UIView *p=v;p;p=p.superview){
+        if([p isKindOfClass:NSClassFromString(@"TTKProfileHeaderView")])return YES;
+        if([p isKindOfClass:UICollectionViewCell.class])break;
+    }
+    return NO;
+}
 static void CLDSetBorder(UIView *v, BOOL on) {
+    if(on && UTProfileCircle(v))on=NO;
     CAShapeLayer *line = objc_getAssociatedObject(v, kBorderKey);
     if (on && (v.bounds.size.width > 220 || v.bounds.size.height > 220)) on = NO;   // stray layout pass
     if (!on || !gBorder) { [line removeFromSuperlayer]; objc_setAssociatedObject(v, kBorderKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); return; }
@@ -148,6 +157,7 @@ static void CLDSetBorder(UIView *v, BOOL on) {
 }
 
 static void CLDSetMask(UIView *v, BOOL on) {
+    if(on && UTProfileCircle(v))on=NO;
     CAShapeLayer *mask = objc_getAssociatedObject(v, kMaskKey);
     if (!on) {
         if (!mask) return;

@@ -12,6 +12,7 @@
 #import "CLDTheme.h"
 #import "CLDSurfaceView.h"
 #import "CLDRowView.h"
+#import "CLDSealToggle.h"
 #import "CLDSheet.h"
 #import "CLDInfoCard.h"
 #import "CLDTileGrid.h"
@@ -1558,6 +1559,21 @@ static AVAudioPlayer *gMeow;
         [tile.layer addAnimation:motion forKey:@"unity.float"];
     });
 }
+// Mix the active accent into the menu surface. Alternate hues are reserved for shortcuts.
+static UIColor *UTPanelTone(CGFloat hueShift, CGFloat amount) {
+    UIColor *accent=CLDTheme.shared.accentBright, *base=CLDTheme.shared.surface;
+    CGFloat h=0,s=0,b=0,r=0,g=0,bl=0,x=0,y=0,z=0;
+    [accent getHue:&h saturation:&s brightness:&b alpha:NULL];
+    if(hueShift && s>.06)accent=[UIColor colorWithHue:fmod(h+1+hueShift,1) saturation:MAX(.30,s) brightness:b alpha:1];
+    [base getRed:&r green:&g blue:&bl alpha:NULL];
+    [accent getRed:&x green:&y blue:&z alpha:NULL];
+    return [UIColor colorWithRed:r+(x-r)*amount green:g+(y-g)*amount blue:bl+(z-bl)*amount alpha:1];
+}
+static UIColor *UTPanelInk(UIColor *tone) {
+    CGFloat r=0,g=0,b=0;
+    [tone getRed:&r green:&g blue:&b alpha:NULL];
+    return r*.213+g*.715+b*.072>.56 ? [UIColor colorWithRed:r*.08 green:g*.22 blue:b*.18 alpha:1] : UIColor.whiteColor;
+}
 - (UIView *)utTile:(CLDRowView *)row index:(NSUInteger)i {
     CLDTheme *theme=CLDTheme.shared;
     BOOL mono=theme.design==CLDDesignNothing;
@@ -1631,10 +1647,44 @@ static AVAudioPlayer *gMeow;
         disc.transform=CGAffineTransformMakeRotation(.58);
         art.tintColor=[fg colorWithAlphaComponent:.58];art.transform=CGAffineTransformMakeScale(.55,.55);
     }else if(theme.design==CLDDesignTikTok){
-        tile.layer.cornerRadius=variant==0?24:variant==1?32:38;
-        tile.backgroundColor=light?theme.accentBright:theme.surface;
-        title.textColor=light?theme.controlOnFg:theme.textPrimary;
-        sub.textColor=[title.textColor colorWithAlphaComponent:.83];
+        BOOL quick=!self.page && row.onToggle!=nil;
+        tile.layer.cornerRadius=23;
+        tile.backgroundColor=UTPanelTone(i%2?.038:0,quick?(row.isOn?.62:.17):(i%3==0?.48:.29));
+        title.textColor=UTPanelInk(tile.backgroundColor);
+        sub.textColor=[title.textColor colorWithAlphaComponent:.87];
+        info.backgroundColor=UIColor.clearColor;
+        info.tintColor=[title.textColor colorWithAlphaComponent:.72];
+        info.hidden=quick;
+        if(quick){
+            CLDSealToggle *toggle=[CLDSealToggle new];
+            toggle.translatesAutoresizingMaskIntoConstraints=NO;
+            toggle.on=row.isOn;
+            toggle.userInteractionEnabled=NO;
+            [tile addSubview:toggle];
+            [NSLayoutConstraint activateConstraints:@[
+                [toggle.topAnchor constraintEqualToAnchor:tile.topAnchor constant:9],
+                [toggle.trailingAnchor constraintEqualToAnchor:tile.trailingAnchor constant:-12],
+                [toggle.widthAnchor constraintEqualToConstant:52],[toggle.heightAnchor constraintEqualToConstant:36],
+                [labels.topAnchor constraintGreaterThanOrEqualToAnchor:toggle.bottomAnchor constant:5]]];
+            tile.isAccessibilityElement=YES;
+            tile.accessibilityTraits=UIAccessibilityTraitButton;
+            tile.accessibilityValue=toggle.on?CLDL(@"Включено"):CLDL(@"Выключено");
+            __weak UIControl *weakTile=tile;
+            [tile addAction:[UIAction actionWithHandler:^(__unused UIAction *a){
+                BOOL on=!toggle.on;
+                row.on=on;
+                row.onToggle(on);
+                [toggle setOn:on animated:UTFeel()!=2];
+                UIColor *back=UTPanelTone(i%2?.038:0,on?.62:.17);
+                weakTile.accessibilityValue=on?CLDL(@"Включено"):CLDL(@"Выключено");
+                [UIView animateWithDuration:UTTime(.2) animations:^{
+                    weakTile.backgroundColor=back;
+                    title.textColor=UTPanelInk(back);
+                    sub.textColor=[title.textColor colorWithAlphaComponent:.87];
+                    art.tintColor=[title.textColor colorWithAlphaComponent:.14];
+                }];
+            }] forControlEvents:UIControlEventTouchUpInside];
+        }
         [tile addAction:[UIAction actionWithHandler:^(UIAction *action){
             UIControl *sender=action.sender;
             if(UTFeel()==2)return;
@@ -1645,20 +1695,18 @@ static AVAudioPlayer *gMeow;
             [UIView animateWithDuration:UTTime(.32) delay:0 usingSpringWithDamping:.78 initialSpringVelocity:0 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{sender.transform=CGAffineTransformIdentity;} completion:nil];
         }] forControlEvents:UIControlEventTouchUpInside|UIControlEventTouchUpOutside|UIControlEventTouchCancel];
         tile.layer.borderWidth=0;
-        wash.backgroundColor=[theme.accentBright colorWithAlphaComponent:light?0:i%2?.13:.06];
-        title.font=[theme displayFontOfSize:self.subpage?16:18 weight:UIFontWeightHeavy];
-        art.tintColor=light?theme.controlOnFg:theme.accentBright;
+        wash.backgroundColor=UIColor.clearColor;
+        title.font=[theme displayFontOfSize:quick?15:17 weight:UIFontWeightBold];
+        sub.font=[theme bodyFontOfSize:12 weight:UIFontWeightRegular];
+        art.tintColor=[title.textColor colorWithAlphaComponent:.14];
+        art.transform=CGAffineTransformMakeRotation(-.29);
         for(NSLayoutConstraint *constraint in [tile.constraints arrayByAddingObjectsFromArray:art.constraints]){
             if(constraint.firstItem!=art)continue;
-            if(constraint.firstAttribute==NSLayoutAttributeWidth)constraint.constant=36;
-            if(constraint.firstAttribute==NSLayoutAttributeTrailing)constraint.constant=-15;
-            if(constraint.firstAttribute==NSLayoutAttributeTop)constraint.constant=12;
+            if(constraint.firstAttribute==NSLayoutAttributeWidth)constraint.constant=108;
+            if(constraint.firstAttribute==NSLayoutAttributeTrailing)constraint.constant=19;
+            if(constraint.firstAttribute==NSLayoutAttributeTop)constraint.active=NO;
         }
-        art.transform=CGAffineTransformMakeScale(.79,.79);
-        UIView *badge=[UIView new];badge.translatesAutoresizingMaskIntoConstraints=NO;badge.userInteractionEnabled=NO;
-        badge.backgroundColor=[art.tintColor colorWithAlphaComponent:.14];badge.layer.cornerRadius=variant==1?14:22;
-        [tile insertSubview:badge belowSubview:art];
-        [NSLayoutConstraint activateConstraints:@[[badge.centerXAnchor constraintEqualToAnchor:art.centerXAnchor],[badge.centerYAnchor constraintEqualToAnchor:art.centerYAnchor],[badge.widthAnchor constraintEqualToConstant:44],[badge.heightAnchor constraintEqualToConstant:44],[labels.topAnchor constraintGreaterThanOrEqualToAnchor:badge.bottomAnchor constant:10]]];
+        [art.bottomAnchor constraintEqualToAnchor:tile.bottomAnchor constant:14].active=YES;
     }
     [self utFloat:tile index:i];
     return tile;
@@ -1694,6 +1742,60 @@ static AVAudioPlayer *gMeow;
     [box addSubview:sample];[sample startAnimating];
     return [self previewRow:box height:78];
 }
+- (void)utDashboardCover:(UIView *)cover status:(UILabel *)status {
+    CLDTheme *theme=CLDTheme.shared;
+    cover.backgroundColor=UIColor.clearColor;
+    UIView *banner=[UIView new];
+    banner.layer.cornerRadius=30;
+    banner.layer.cornerCurve=kCACornerCurveContinuous;
+    banner.backgroundColor=UTPanelTone(0,.57);
+    banner.clipsToBounds=YES;
+    [cover insertSubview:banner atIndex:0];
+    UIColor *ink=UTPanelInk(banner.backgroundColor);
+    for(int i=0;i<2;i++){
+        UIView *motif=[UIView new];
+        motif.frame=CGRectMake(i?cover.bounds.size.width-97:-39,i?-54:29,145,145);
+        motif.autoresizingMask=i?UIViewAutoresizingFlexibleLeftMargin:UIViewAutoresizingFlexibleRightMargin;
+        CAShapeLayer *shape=[CAShapeLayer layer];
+        shape.path=[CLDShapes sparkPathInRect:motif.bounds lobes:i?9:6 amplitude:.15].CGPath;
+        shape.fillColor=[ink colorWithAlphaComponent:.075].CGColor;
+        [motif.layer addSublayer:shape];
+        [banner addSubview:motif];
+    }
+    UILabel *title=[UILabel new];
+    title.text=@"UnityTok";title.textColor=ink;
+    title.font=[theme displayFontOfSize:32 weight:UIFontWeightHeavy];
+    UIImageView *logo=[[UIImageView alloc]initWithImage:UTCoverMark(ink)];
+    logo.contentMode=UIViewContentModeScaleAspectFit;
+    UIStackView *brand=[[UIStackView alloc]initWithArrangedSubviews:@[logo,title]];
+    brand.spacing=5;brand.alignment=UIStackViewAlignmentCenter;
+    UILabel *version=[UILabel new];version.textColor=ink;
+    version.font=[theme bodyFontOfSize:13 weight:UIFontWeightSemibold];
+    version.text=[NSString stringWithFormat:@"%@  ·  TikTok %@",CLDVersionString(),CLD_TIKTOK_VERSION];
+    status.textColor=[ink colorWithAlphaComponent:.83];
+    status.textAlignment=NSTextAlignmentCenter;
+    status.font=[theme bodyFontOfSize:11 weight:UIFontWeightMedium];
+    for(UIView *v in @[brand,version]){v.translatesAutoresizingMaskIntoConstraints=NO;[cover addSubview:v];}
+    banner.translatesAutoresizingMaskIntoConstraints=NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [banner.leadingAnchor constraintEqualToAnchor:cover.leadingAnchor],[banner.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor],
+        [banner.topAnchor constraintEqualToAnchor:cover.topAnchor],[banner.bottomAnchor constraintEqualToAnchor:cover.bottomAnchor],
+        [logo.widthAnchor constraintEqualToConstant:42],[logo.heightAnchor constraintEqualToConstant:42],
+        [brand.centerXAnchor constraintEqualToAnchor:cover.centerXAnchor],[brand.topAnchor constraintEqualToAnchor:cover.topAnchor constant:12],
+        [version.centerXAnchor constraintEqualToAnchor:cover.centerXAnchor],[version.topAnchor constraintEqualToAnchor:brand.bottomAnchor constant:4]]];
+}
+- (void)utDashboardSwitches {
+    NSArray *rows=@[
+        [self toggleRow:@"eye.slash.fill" title:CLDL(@"Призрак") subtitle:CLDL(@"Скрывает активность") key:@"feature.ghost"],
+        [self toggleRow:@"flame.fill" title:CLDL(@"Автоогонёк") subtitle:CLDL(@"Продлевает серии") key:@"feature.streak"],
+        [self toggleRow:@"envelope.fill" title:CLDL(@"Удалённые сообщения") subtitle:CLDL(@"Остаются в чате") key:@"feature.keepDeleted"],
+        [self toggleRow:@"hare.fill" title:CLDL(@"Юники") subtitle:CLDL(@"Прыгают по экрану") key:@"feature.konata"]];
+    for(NSUInteger i=0;i<4;i+=2){
+        UIStackView *pair=[[UIStackView alloc]initWithArrangedSubviews:@[[self utTile:rows[i] index:i],[self utTile:rows[i+1] index:i+1]]];
+        pair.spacing=9;pair.distribution=UIStackViewDistributionFillEqually;
+        [self.stack addArrangedSubview:pair];
+    }
+}
 - (void)addTiles {
     BOOL ping=[CLDSettings.shared boolForKey:@"ut.ping"];
     if(self.utGridEnabled || ping){
@@ -1707,7 +1809,7 @@ static AVAudioPlayer *gMeow;
         if(dots){cover.layer.borderColor=ink.CGColor;cover.layer.borderWidth=1;}
         if(expressive)cover.layer.maskedCorners=kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner|kCALayerMinXMaxYCorner;
         cover.layer.cornerCurve=kCACornerCurveContinuous;cover.clipsToBounds=YES;
-        [cover.heightAnchor constraintEqualToConstant:self.utGridEnabled?158:52].active=YES;
+        [cover.heightAnchor constraintEqualToConstant:self.utGridEnabled?(expressive?112:158):52].active=YES;
         [self.stack addArrangedSubview:cover];
         NSString *base=@"";
         UILabel *hero=[UILabel new];hero.text=@"Проверка…";
@@ -1715,7 +1817,10 @@ static AVAudioPlayer *gMeow;
         hero.adjustsFontSizeToFitWidth=YES;hero.minimumScaleFactor=.7;
         hero.translatesAutoresizingMaskIntoConstraints=NO;[cover addSubview:hero];
         [NSLayoutConstraint activateConstraints:@[[hero.leadingAnchor constraintEqualToAnchor:cover.leadingAnchor constant:20],[hero.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor constant:-12],[hero.bottomAnchor constraintEqualToAnchor:cover.bottomAnchor constant:-16]]];
-        if(self.utGridEnabled){
+        if(self.utGridEnabled && expressive){
+            [self utDashboardCover:cover status:hero];
+            [self utDashboardSwitches];
+        }else if(self.utGridEnabled){
             UILabel *title=[UILabel new];title.frame=CGRectMake(19,15,184,46);
             title.font=[theme displayFontOfSize:34 weight:UIFontWeightHeavy];title.text=@"UnityTok";title.textColor=theme.textPrimary;
             [cover addSubview:title];
@@ -1774,7 +1879,9 @@ static AVAudioPlayer *gMeow;
         if (group == groups.lastObject) [sections addObjectsFromArray:remaining];
         if (!sections.count) continue;
         [ordered addObjectsFromArray:sections];
-        [self.stack addArrangedSubview:[self sectionLabel:CLDL(group.firstObject)]];
+        if(self.utGridEnabled && CLDTheme.shared.design==CLDDesignTikTok){
+            if(ordered.count==sections.count)[self.stack addArrangedSubview:[self sectionLabel:CLDL(@"Разделы")]];
+        }else [self.stack addArrangedSubview:[self sectionLabel:CLDL(group.firstObject)]];
         NSMutableArray *rows = [NSMutableArray array];
         for (NSString *section in sections) {
             NSArray *style = [self tileStyleFor:section];
