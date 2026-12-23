@@ -148,7 +148,8 @@ static CGRect CLDTextRect(UILabel *l) {
 //     tab really changes.
 static const void *kTopSelKey = &kTopSelKey;
 static const void *kTopGlassKey = &kTopGlassKey;   // 0.85: Liquid Glass plate (a view, under the row)
-static __weak UIView *gLabelHost;
+static __weak UIView *gLabelHost, *utUnderline;
+static float utOriginalOpacity;
 
 static CGFloat CLDLabelWhite(UILabel *l) {
     CGFloat w = 0, a = 1, r = 0, g = 0, b = 0;
@@ -187,6 +188,7 @@ static UIView *CLDFindUnderline(UIView *root, CGRect titles, UIView *draw, int d
 
 static void CLDStyleTopTabs(UIView *host) {
     if (!host.window) return;
+    if(utUnderline){utUnderline.layer.opacity=utOriginalOpacity;utUnderline=nil;}
     gLabelHost = host;
     static char opacity;
     NSNumber *prior=objc_getAssociatedObject(host,&opacity);
@@ -362,13 +364,16 @@ static void CLDStyleTopTabs(UIView *host) {
         capsule.borderColor=[th.accentBright colorWithAlphaComponent:.28].CGColor;
         capsule.cornerRadius=MIN(17,h/2); pill.cornerRadius=MIN(14,(h-6)/2);
     }
+    if(draw.window)objc_setAssociatedObject(draw.window,sel_registerName("utExpressiveTabsCenter"),[NSValue valueWithCGPoint:[draw convertPoint:CGPointMake(CGRectGetMidX(cap),CGRectGetMidY(cap)) toView:draw.window]],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (th.design==CLDDesignTikTok) {
-        capsule.backgroundColor=[UIColor colorWithWhite:.06 alpha:.64].CGColor;
-        capsule.borderWidth=.75; capsule.borderColor=[th.accentBright colorWithAlphaComponent:.48].CGColor;
+        capsule.backgroundColor=[th.surface colorWithAlphaComponent:.95].CGColor;
+        capsule.borderWidth=0;
+        capsule.cornerCurve=pill.cornerCurve=kCACornerCurveCircular;
         capsule.cornerRadius=h/2;
-        target=CGRectMake(MAX(CGRectGetMinX(cap)+2,MIN(CGRectGetMaxX(cap)-38,CGRectGetMidX(selRect)-18)),CGRectGetMaxY(selRect)+1,36,3);
-        pill.cornerRadius=1.25;
-        pill.backgroundColor=th.accentBright.CGColor;
+        pill.cornerRadius=target.size.height/2;
+        pill.borderWidth=0;
+        pill.backgroundColor=[th.accentBright colorWithAlphaComponent:.28].CGColor;
+        if(under){utUnderline=under;utOriginalOpacity=under.layer.opacity;under.layer.opacity=0;}
     }
     if (placed && UTFeel()!=2 && !NO /* 2.1.31: Reduce Motion does not change the mod (owner) */) {
         for (NSArray *pr in @[@[capsule, capFrom ?: NSNull.null], @[pill, pillFrom ?: NSNull.null]]) {

@@ -276,12 +276,12 @@ static BOOL CLDAppearanceLight(void) {
     return [[CLDTheme colorFromHex:TokensFor(self.accent).accentBright] colorWithAlphaComponent:CLDDesignNow() == CLDDesignGlass ? 0.45 : 0.20];
 }
 - (BOOL)themed            { return self.accent == CLDAccentTheme && CLDThemeDict() != nil; }
-- (UIColor *)textPrimary  { if (CLDDesignNow()==CLDDesignTikTok) return UIColor.labelColor;
+- (UIColor *)textPrimary  { if (CLDDesignNow()==CLDDesignTikTok) return [UIColor colorWithWhite:.97 alpha:1];
     if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0x0A0A0A : 0xF5F5F5];
     if (CLDDesignNow() == CLDDesignGlass) return [CLDTheme colorFromHex:0xFFFFFF];
     return [CLDTheme colorFromHex:self.themed ? CLDThemeRGB(@"onSurface", 0xECF3EE) : 0xECF3EE];
 }
-- (UIColor *)textMuted    { if (CLDDesignNow()==CLDDesignTikTok) return UIColor.secondaryLabelColor;
+- (UIColor *)textMuted    { if (CLDDesignNow()==CLDDesignTikTok) return [UIColor colorWithWhite:.76 alpha:1];
     if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0x6E6E6E : 0x8E8E8E];
     if (CLDDesignNow() == CLDDesignGlass) return [UIColor colorWithWhite:1 alpha:0.62];
     return [CLDTheme colorFromHex:self.themed ? CLDThemeRGB(@"onSurfaceVariant", 0x9FB2A6) : 0x9FB2A6];
@@ -297,10 +297,12 @@ static BOOL CLDAppearanceLight(void) {
 #pragma mark - Metrics
 
 - (CGFloat)cardRadius  {
+    if(CLDDesignNow()==CLDDesignTikTok)return 32;
     if (CLDDesignNow() == CLDDesignNothing) return 18;
     if (CLDDesignNow() == CLDDesignGlass) return 30;
     id v = self.themed ? CLDThemeDict()[@"card"] : nil; return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : 26; }
 - (CGFloat)groupRadius {
+    if(CLDDesignNow()==CLDDesignTikTok)return 24;
     if (CLDDesignNow() == CLDDesignNothing) return 12;
     if (CLDDesignNow() == CLDDesignGlass) return 22;
     id v = self.themed ? CLDThemeDict()[@"group"] : nil; return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : 18; }

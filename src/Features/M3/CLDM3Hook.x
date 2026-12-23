@@ -1682,12 +1682,12 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         self.backgroundColor=th.surface;
         self.layer.borderWidth=0;
         self.layer.shadowOpacity=0;
-        self.layer.cornerCurve=kCACornerCurveContinuous;
-        self.layer.cornerRadius=MIN(24,CGRectGetHeight(self.bounds)*.46);
+        self.layer.cornerCurve=kCACornerCurveCircular;
+        self.layer.cornerRadius=CGRectGetHeight(self.bounds)*.5;
         self.clipsToBounds=YES;
-        iconC=th.textMuted;
+        iconC=[th.textPrimary colorWithAlphaComponent:.74];
         labelC=selIconC=th.accentBright;
-        pillC=[th.accentBright colorWithAlphaComponent:.22];
+        pillC=[th.accentBright colorWithAlphaComponent:.28];
     } else if (design == 2) {   // Nothing UI: ink and paper
         BOOL light = th.nothingLight;
         self.backgroundColor = light ? [UIColor colorWithWhite:0.98 alpha:0.97] : [UIColor colorWithWhite:0.02 alpha:0.94];
@@ -1983,7 +1983,7 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
             it.pill.frame = ib;
             NSInteger dsn = CLDBarDesign();
             it.pill.layer.cornerCurve=self.layer.cornerCurve;
-            it.pill.layer.cornerRadius = UTButtonRadius(self.layer.cornerRadius,pad,ib);
+            it.pill.layer.cornerRadius = dsn==CLDDesignTikTok?MIN(ib.size.width,ib.size.height)*.5:UTButtonRadius(self.layer.cornerRadius,pad,ib);
             it.pill.layer.borderWidth=dsn==CLDDesignTikTok?0:dsn==2?1:.6;
             it.pill.layer.borderColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:dsn==2?.7:.35].CGColor;
             UIView *dot = [it.pill viewWithTag:4242];
@@ -2608,6 +2608,11 @@ static void CLDProfilePlate(UIViewController *vc) {
         if (av) {
             CGRect ar = [av convertRect:av.bounds toView:host];
             BOOL level = CGRectGetMinY(ar) < CGRectGetMaxY(f) && CGRectGetMaxY(ar) > CGRectGetMinY(f);
+            if(level && CGRectGetMidX(ar)<CGRectGetMidX(f) && CGRectGetMaxX(ar)+9>CGRectGetMinX(f)){
+                CGFloat start=CGRectGetMaxX(ar)+9;
+                CGFloat available=CGRectGetMaxX(f)-start;
+                if(available>90)room=CGRectIntersection(room,CGRectMake(start,-10000,available,20000));
+            }
             if (level && CGRectGetMinX(ar) > CGRectGetMidX(f) && CGRectGetMinX(ar) - 8 < CGRectGetMaxX(f)) {
                 CGFloat left = CGRectIsInfinite(room) ? CGRectGetMinX(f) : MAX(CGRectGetMinX(room), CGRectGetMinX(f));
                 CGRect side = CGRectMake(left, -10000, CGRectGetMinX(ar) - 8 - left, 20000);
@@ -2654,6 +2659,30 @@ static void CLDProfilePlate(UIViewController *vc) {
         CGRect ar = [s convertRect:s.bounds toView:host];
         if (CGRectIntersectsRect(ar, f) && CGRectGetMinX(ar) > CGRectGetMidX(f)) f.size.width = MAX(60, CGRectGetMinX(ar) - 6 - f.origin.x);
     }
+    if(labels.count!=3 || f.size.width<100 || f.size.height<20){plate.hidden=YES;return;}
+    [labels sortUsingComparator:^NSComparisonResult(UIView *a,UIView *b){
+        CGFloat x=CGRectGetMidX([a convertRect:a.bounds toView:host]);
+        CGFloat y=CGRectGetMidX([b convertRect:b.bounds toView:host]);
+        return x<y?NSOrderedAscending:x>y?NSOrderedDescending:NSOrderedSame;
+    }];
+    CGFloat mid[3], edges[4]={0,0,0,f.size.width};
+    for(int j=0;j<3;j++){
+        UIView *label=labels[j];
+        mid[j]=CGRectGetMidX([label convertRect:label.bounds toView:host])-f.origin.x;
+        if(j)edges[j]=(mid[j-1]+mid[j])/2;
+    }
+    for(int j=0;j<3;j++){
+        CGFloat space=2*MIN(mid[j]-edges[j],edges[j+1]-mid[j])-10;
+        if(space<24){plate.hidden=YES;return;}
+        UILabel *label=(UILabel *)labels[j];
+        CGFloat w=MAX(CGRectGetWidth([label convertRect:label.bounds toView:host]),[label sizeThatFits:CGSizeMake(500,40)].width);
+        if(w>space){
+            if(!shrunk){shrunk=[NSHashTable weakObjectsHashTable];objc_setAssociatedObject(vc,kPlateShrunkKey,shrunk,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
+            CGFloat scale=MAX(.63,space/w);
+            label.transform=CGAffineTransformMakeScale(scale,scale);
+            [shrunk addObject:label];
+        }
+    }
     plate.frame = f;
     plate.layer.cornerRadius = MIN(16, f.size.height / 2.0);   // 2.1.12: a Material 3 card, not a pill
     plate.backgroundColor=UIColor.clearColor;
@@ -2664,10 +2693,10 @@ static void CLDProfilePlate(UIViewController *vc) {
             card.layer.cornerCurve=kCACornerCurveContinuous;
             [plate addSubview:card];
         }
-        CGFloat third=plate.bounds.size.width/3;
-        card.frame=CGRectMake(col*third+2,0,MAX(0,third-4),plate.bounds.size.height);
-        card.layer.cornerRadius=MIN(19,plate.bounds.size.height*.4);
-        card.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:col==1?.2:.12];
+        card.frame=CGRectMake(edges[col]+2,0,edges[col+1]-edges[col]-4,plate.bounds.size.height);
+        card.layer.cornerRadius=MIN(20,plate.bounds.size.height*.43);
+        card.layer.maskedCorners=col==1?15:col==0?(kCALayerMinXMinYCorner|kCALayerMinXMaxYCorner):(kCALayerMaxXMinYCorner|kCALayerMaxXMaxYCorner);
+        card.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:col==1?.22:.13];
     }
     plate.hidden = NO;
     if (fresh) CLDLog(@"m3 profile: plate in %@ %@", NSStringFromClass(host.class), NSStringFromCGRect(f));

@@ -891,18 +891,22 @@ void CLDShowScrollAnimPicker(UIViewController *host, NSInteger mode, void (^onPi
 // «Вышла версия»: SkyStore 1.0.4+ answers the patcher URL scheme; without it (or an older one)
 // the patcher's post in the mod's Telegram channel is offered.
 
-// The mod logo recoloured to the accent (owner 0.38): the picture's light and shade stay,
-// its hue becomes the accent's.
-static UIImage *CLDAccentLogo(UIImage *logo) {
-    UIColor *accent = CLDTheme.shared.accentBright;
-    CGRect r = CGRectMake(0, 0, logo.size.width, logo.size.height);
-    UIGraphicsImageRendererFormat *f = [UIGraphicsImageRendererFormat preferredFormat];
-    f.scale = logo.scale;
-    return [[[UIGraphicsImageRenderer alloc] initWithSize:logo.size format:f] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        [logo drawInRect:r];
-        [accent setFill];
-        UIRectFillUsingBlendMode(r, kCGBlendModeColor);
-        [logo drawInRect:r blendMode:kCGBlendModeDestinationIn alpha:1];
+static UIImage *UTCoverMark(UIColor *ink) {
+    return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(280,280)] imageWithActions:^(UIGraphicsImageRendererContext *ctx){
+        CGContextTranslateCTM(ctx.CGContext,44.5,32.5);
+    const CGPoint points[][10] = {
+        {{0,51},{87,0},{87,37},{51,63},{95,93},{140,63},{104,37},{104,0},{191,51},{95,106}},
+        {{0,51},{95,106},{95,215},{10,166},{35,151},{78,176},{78,115},{34,90},{34,137},{0,156}},
+        {{95,106},{191,51},{191,156},{158,137},{158,90},{113,115},{113,176},{157,151},{181,166},{95,215}},
+    };
+        for(int face=0;face<3;face++){
+            UIBezierPath *path=[UIBezierPath bezierPath];
+            [path moveToPoint:points[face][0]];
+            for(int j=1;j<10;j++)[path addLineToPoint:points[face][j]];
+            [path closePath];
+            [[ink colorWithAlphaComponent:face==0?1:face==1?.59:.84] setFill];
+            [path fill];
+        }
     }];
 }
 
@@ -1159,7 +1163,7 @@ static AVAudioPlayer *gMeow;
     UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, spacer, mark, gear]];
     top.alignment = UIStackViewAlignmentCenter;
     top.spacing = 12;
-    CLDSegments *seg = [[CLDSegments alloc] initWithLabels:[self designNames] chosen:(CLDTheme.shared.design==CLDDesignTikTok ? 3 : CLDTheme.shared.winter ? 2 : CLDTheme.shared.design == CLDDesignNothing ? 1 : 0)];
+    CLDSegments *seg = [[CLDSegments alloc] initWithLabels:[self designNames] chosen:(CLDTheme.shared.design==CLDDesignTikTok ? 1 : CLDTheme.shared.winter ? 3 : CLDTheme.shared.design == CLDDesignNothing ? 2 : 0)];
     seg.onPick = ^(NSInteger i) { dispatch_async(dispatch_get_main_queue(), ^{ [ws applyDesign:i]; }); };
     [seg.heightAnchor constraintEqualToConstant:44].active = YES;
     UIStackView *all = [[UIStackView alloc] initWithArrangedSubviews:@[top, seg]];
@@ -1548,7 +1552,7 @@ static AVAudioPlayer *gMeow;
     CLDTheme *theme=CLDTheme.shared;
     BOOL mono=theme.design==CLDDesignNothing;
     BOOL material=theme.design==CLDDesignMaterial;
-    BOOL light=material && (i%5==1||i%5==3);
+    BOOL light=theme.design==CLDDesignTikTok ? i%4==0 : material && (i%5==1||i%5==3);
     UIColor *fg=light?theme.accentPillFg:theme.textPrimary;
     UIControl *tile=[UIControl new];
     tile.layer.cornerCurve=kCACornerCurveContinuous;
@@ -1612,8 +1616,14 @@ static AVAudioPlayer *gMeow;
         disc.transform=CGAffineTransformMakeRotation(.58);
         art.tintColor=[fg colorWithAlphaComponent:.58];art.transform=CGAffineTransformMakeScale(.55,.55);
     }else if(theme.design==CLDDesignTikTok){
-        tile.layer.cornerRadius=i%2?34:22;art.tintColor=[theme.accentBright colorWithAlphaComponent:.55];
-        art.transform=CGAffineTransformMakeRotation(i%2?.13:-.13);
+        tile.layer.cornerRadius=i%3==0?38:26;
+        tile.layer.borderWidth=0;
+        if(i%3==0)tile.layer.maskedCorners=kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner|kCALayerMinXMaxYCorner;
+        if(i%3==1)tile.layer.maskedCorners=kCALayerMaxXMaxYCorner|kCALayerMaxXMinYCorner|kCALayerMinXMaxYCorner;
+        wash.backgroundColor=[theme.accentBright colorWithAlphaComponent:light?0:i%3==1?.16:.06];
+        title.font=[theme displayFontOfSize:i==0?20:17 weight:UIFontWeightHeavy];
+        art.tintColor=[fg colorWithAlphaComponent:.45];
+        art.transform=CGAffineTransformConcat(CGAffineTransformMakeScale(.69,.69),CGAffineTransformMakeTranslation(-10,10));
     }
     [self utFloat:tile index:i];
     return tile;
@@ -1650,8 +1660,12 @@ static AVAudioPlayer *gMeow;
         UIView *cover=[UIView new];
         CLDTheme *theme=CLDTheme.shared;
         UIColor *ink=theme.accentBright;
-        cover.backgroundColor=[ink colorWithAlphaComponent:.24];
-        cover.layer.cornerRadius=self.utGridEnabled?32:22;
+        BOOL expressive=theme.design==CLDDesignTikTok;
+        BOOL dots=theme.design==CLDDesignNothing;
+        cover.backgroundColor=dots?theme.surface:[ink colorWithAlphaComponent:theme.winter?.18:expressive?.31:.24];
+        cover.layer.cornerRadius=self.utGridEnabled?theme.cardRadius:22;
+        if(dots){cover.layer.borderColor=ink.CGColor;cover.layer.borderWidth=1;}
+        if(expressive)cover.layer.maskedCorners=kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner|kCALayerMinXMaxYCorner;
         cover.layer.cornerCurve=kCACornerCurveContinuous;cover.clipsToBounds=YES;
         [cover.heightAnchor constraintEqualToConstant:self.utGridEnabled?158:52].active=YES;
         [self.stack addArrangedSubview:cover];
@@ -1665,10 +1679,21 @@ static AVAudioPlayer *gMeow;
             UILabel *title=[UILabel new];title.frame=CGRectMake(19,15,184,46);
             title.font=[theme displayFontOfSize:34 weight:UIFontWeightHeavy];title.text=@"UnityTok";title.textColor=theme.textPrimary;
             [cover addSubview:title];
-            UIImageView *logo=[[UIImageView alloc]initWithImage:CLDAccentLogo([UIImage imageNamed:@"cld_logo"])];
+            UIImageView *logo=[[UIImageView alloc]initWithImage:UTCoverMark(theme.textPrimary)];
+            logo.backgroundColor=[theme.bg colorWithAlphaComponent:.32];
+            logo.clipsToBounds=YES;logo.layer.cornerRadius=dots?14:expressive?40:26;
+            title.adjustsFontSizeToFitWidth=YES;title.minimumScaleFactor=.72;
+            title.translatesAutoresizingMaskIntoConstraints=NO;
             logo.translatesAutoresizingMaskIntoConstraints=NO;logo.contentMode=UIViewContentModeScaleAspectFit;
             [cover addSubview:logo];
-            [NSLayoutConstraint activateConstraints:@[[logo.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor constant:-12],[logo.topAnchor constraintEqualToAnchor:cover.topAnchor constant:10],[logo.widthAnchor constraintEqualToAnchor:cover.widthAnchor multiplier:.28],[logo.heightAnchor constraintEqualToConstant:94]]];
+            [NSLayoutConstraint activateConstraints:@[
+                [logo.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor constant:-16],
+                [logo.centerYAnchor constraintEqualToAnchor:cover.centerYAnchor constant:-6],
+                [logo.widthAnchor constraintEqualToAnchor:cover.widthAnchor multiplier:.24],
+                [logo.heightAnchor constraintEqualToAnchor:logo.widthAnchor],
+                [title.leadingAnchor constraintEqualToAnchor:cover.leadingAnchor constant:19],
+                [title.trailingAnchor constraintEqualToAnchor:logo.leadingAnchor constant:-6],
+                [title.centerYAnchor constraintEqualToAnchor:cover.topAnchor constant:39]]];
             NSArray *parts=[CLDVersionString() componentsSeparatedByString:@" "];
             CGFloat x=19;
             for(NSString *word in @[parts.firstObject,parts.count>1?[CLDVersionString() substringFromIndex:[parts.firstObject length]+1]:@"release"]){
@@ -1820,6 +1845,8 @@ static AVAudioPlayer *gMeow;
 // each opening of the menu.
 // The design system chosen (from its tiles or its list): the whole menu in it at once.
 - (void)applyDesign:(NSInteger)index {
+    if(index<0||index>3)return;
+    index=(NSInteger[]){0,3,1,2}[index];
     CLDDesign design = index==3 ? CLDDesignTikTok : index == 1 ? CLDDesignNothing : CLDDesignMaterial;
     if (design == CLDTheme.shared.design && CLDTheme.shared.winter == (index == 2)) return;
     if (index == 2) {
@@ -1838,8 +1865,8 @@ static AVAudioPlayer *gMeow;
 }
 - (CLDRowView *)designTilesRow {
     NSMutableArray *pics = [NSMutableArray array];
-    for (NSInteger i = 0; i < 4; i++) { UIImage *p = [self designPreview:i]; [pics addObject:p ?: [UIImage new]]; }
-    CLDTileChoice *tiles = [[CLDTileChoice alloc] initWithImages:pics labels:[self designNames] chosen:(CLDTheme.shared.design==CLDDesignTikTok ? 3 : CLDTheme.shared.winter ? 2 : CLDTheme.shared.design == CLDDesignNothing ? 1 : 0) tile:CGSizeMake(104, 132)];
+    for (NSInteger i = 0; i < 4; i++) { UIImage *p = [self designPreview:(NSInteger[]){0,3,1,2}[i]]; [pics addObject:p ?: [UIImage new]]; }
+    CLDTileChoice *tiles = [[CLDTileChoice alloc] initWithImages:pics labels:[self designNames] chosen:(CLDTheme.shared.design==CLDDesignTikTok ? 1 : CLDTheme.shared.winter ? 3 : CLDTheme.shared.design == CLDDesignNothing ? 2 : 0) tile:CGSizeMake(104, 132)];
     __weak typeof(self) ws = self;
     tiles.onPick = ^(NSInteger i) { dispatch_async(dispatch_get_main_queue(), ^{ [ws applyDesign:i]; }); };
     tiles.frame = CGRectMake(0, 0, 300, 132);
@@ -2297,7 +2324,7 @@ static UIColor *CLDHexColor(NSString *h) {
             BOOL m=[key isEqual:@"ut.profile"];
             [CLDSettings.shared setBool:NO forKey:m?@"feature.m3Profile":@"ut.profile"];
             [ws rebuild];
-            [CLDSheet showActionsFrom:ws title:@"Новый профиль" subtitle:m?@"Для полного оформления включи Material 3 Expressive и перезапусти UnityTok.":@"Рекомендуем перезапустить UnityTok." actions:@[@"Понятно"] symbols:@[@"checkmark"] destructive:-1 onPick:^(__unused NSInteger i){}];
+            [ws utSuggestRestart];
         }
         if(on && [key isEqual:@"perf.mode"])[ws unityTokPerformancePrompt];
         if([key hasPrefix:@"oled.black"])[ws rebuild];
@@ -2527,10 +2554,11 @@ static UIColor *CLDHexColor(NSString *h) {
             }
         }
         if(self.utGridEnabled && !self.utFunction){
+            // Preserve each native editor, toggle and preview at full width. Only disclosure rows navigate.
             UIStackView *pair=nil;
             NSUInteger index=0;
             for(CLDRowView *r in mine){
-                if(!r.titleText.length || (r.below && !r.disclosure)){
+                if(!r.titleText.length || !r.disclosure || r.preview || !r.onTap){
                     pair=nil;
                     [self.stack addArrangedSubview:[self cardWithRows:@[r]]];
                     continue;
@@ -3506,7 +3534,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self groupRow:CLDL(@"Движение")],
         [self toggleRow:@"wind" title:@"Парение карточек" subtitle:@"Лёгкое движение карточек сетки" key:@"settings.floatCards"],
         [self toggleRow:@"network" title:@"Задержка сети" subtitle:@"Время ответа UnityStore в настройках" key:@"ut.ping"],
-        [self groupRow:@"Фон Material 3"],
+        [self fn:[self linkRow:@"circle.hexagongrid.fill" title:@"Фон настроек" subtitle:@"Фигуры Material 3" tap:^{}] key:nil options:@[
         [self toggleRow:@"eye.slash" title:@"Скрыть фигуры" subtitle:@"В настройках" key:@"ut.noShapes"],
         [self choiceRow:@"star" title:@"Форма" key:@"ut.shape" labels:@[@"Авто",@"Цветок",@"Круг",@"Звезда"]],
         [self choiceRow:@"paintpalette" title:@"Оттенок" key:@"ut.tint" labels:@[@"Акцент",@"Мята",@"Сирень",@"Персик"]],
@@ -3514,7 +3542,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self valueRow:@"arrow.uturn.backward" title:@"Вернуть фон темы" value:@"" tap:^{
             for(NSString *k in @[@"ut.noShapes",@"ut.shape",@"ut.tint",@"ut.size"])[CLDSettings.shared setInteger:0 forKey:k];
             [ws rebuild];
-        }],
+        }]]],
         [self toggleRow:@"rotate.right" title:CLDL(@"Вращение фигур") subtitle:CLDL(@"один оборот за 18 секунд") key:@"settings.spinChips"],
         [self fn:[self linkRow:@"waveform.path" title:@"Анимации интерфейса" subtitle:@"Стиль и темп переходов" tap:^{}] key:nil options:@[
         [self choiceRow:@"waveform.path" title:@"Стиль" key:@"settings.motionStyle" labels:@[@"Пружина",@"Плавно",@"Выкл"]],
@@ -4755,15 +4783,15 @@ NSString *CLDUIDump(void) {
 }
 
 - (NSString *)styleName { return CLDTheme.shared.designName; }
-- (NSArray<NSString *> *)designNames { return @[@"Material 3", @"Nothing UI", @"NewYear UI", @"Expressive"]; }
+- (NSArray<NSString *> *)designNames { return @[@"Material 3", @"Expressive", @"Nothing UI", @"NewYear UI"]; }
 // 0.85: a small preview of each design system for the picker.
 - (UIImage *)designPreview:(NSInteger)i {
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];
     UIColor *acc = i==3 ? CLDTheme.shared.accentBright : i == 2 ? [CLDTheme colorFromHex:0xA7E8B0] : CLDTheme.shared.accentBright;
     return [r imageWithActions:^(__unused UIGraphicsImageRendererContext *c) {
         if(i==3){
-            [acc setFill];[[CLDShapes sparkPathInRect:CGRectMake(1,1,28,28) lobes:9 amplitude:.12] fill];
-            [CLDTheme.shared.bg setFill];[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(10,10,10,10)] fill];return;
+            [acc setFill];[[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0,6,30,18) cornerRadius:9] fill];
+            [CLDTheme.shared.bg setFill];[[CLDShapes sparkPathInRect:CGRectMake(13,7.5,15,15) lobes:7 amplitude:.12] fill];return;
         }
         if (i == 1) {
             UIColor *ink = CLDTheme.shared.textPrimary;
