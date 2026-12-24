@@ -64,7 +64,11 @@ static void CLDBandViews(id el, BOOL filling) {
 // with the screen edge (owner, 0.19). They move in a little; the touch areas move with them.
 // VERIFY ON DEVICE: owner's 14 Pro Max — no dump of it yet.
 extern void UTLayoutRail(UIView *rail);
+extern CGFloat UTGuardRailAlpha(UIView *rail,CGFloat requested);
 %hook TTKFeedRightInteractionStackView
+- (void)setAlpha:(CGFloat)alpha {
+    %orig(UTGuardRailAlpha((UIView *)self,alpha));
+}
 - (void)didMoveToWindow {
     %orig;
     UTLayoutRail((UIView *)self);

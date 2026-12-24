@@ -319,15 +319,58 @@ static BOOL CLDNeedsAvatar(NSArray<UIView *> *btns) {
 
 #pragma mark - tab bar: our capsule
 
-static __weak id unityTokProfileItem;
-static BOOL UnityTokOpenAccounts(void) {
-    id item=unityTokProfileItem;
-    SEL action=NSSelectorFromString(@"customHandleLongPress");
-    if (![item respondsToSelector:action]) return NO;
+// Ask TikTok for its actual switcher. The tab item's long-press action can
+// consume a gesture without showing a panel when its experiment is disabled.
+@protocol UTAccountChooser
+- (instancetype)initWithEnteringFrom:(NSUInteger)source;
+- (void)addToViewController:(UIViewController *)controller;
+@end
+static id UTProfileItem(void){
+    Class cls=NSClassFromString(@"TTKTabBarProfileItem");
+    SEL sel=NSSelectorFromString(@"sharedInstance");
+    return [cls respondsToSelector:sel]?((id(*)(id,SEL))objc_msgSend)(cls,sel):nil;
+}
+static BOOL UTIsProfileTab(UIView *source){
+    if(!source)return NO;
+    NSInteger role=CLDTabRole(CLDTabTitle(source));
+    if(role>=0)return role==3;
+    if(CLDTabRole(source.accessibilityLabel?:@"")==3)return YES;
+    id item=UTProfileItem(),type=CLDKV(source,@"type");
+    SEL sel=NSSelectorFromString(@"itemType");
+    if([type isKindOfClass:NSNumber.class] && [item respondsToSelector:sel] &&
+       [type integerValue]==((NSInteger(*)(id,SEL))objc_msgSend)(item,sel))return YES;
+    UIView *bar=source.superview;
+    while(bar && ![bar isKindOfClass:NSClassFromString(@"TTKTabBar")])bar=bar.superview;
+    return bar && CLDTabButtons(bar).lastObject==source && !CLDIsPlus(source,CLDTabTitle(source));
+}
+static __weak UIViewController *utChooser;
+static CFTimeInterval utLastChoose;
+static void UTOpenChooser(UIView *source){
+    if(!source.window || ![CLDSettings.shared boolForKey:@"profile.quickSwitch"])return;
+    if(utChooser.viewIfLoaded.window || CACurrentMediaTime()-utLastChoose<.85)return;
+    UIViewController *host=source.window.rootViewController;
+    while(host.presentedViewController)host=host.presentedViewController;
+    if(!host.viewIfLoaded.window || host.isBeingDismissed)return;
+    utLastChoose=CACurrentMediaTime();
+    [[UISelectionFeedbackGenerator new] selectionChanged];
     @try {
-        ((void(*)(id,SEL))objc_msgSend)(item,action);
-        return YES;
-    } @catch (__unused NSException *e) { return NO; }
+        Class cls=NSClassFromString(@"AWESwitchAccountTableViewController");
+        if([cls isSubclassOfClass:UIViewController.class] &&
+           [cls instancesRespondToSelector:@selector(initWithEnteringFrom:)] &&
+           [cls instancesRespondToSelector:@selector(addToViewController:)]){
+            UIViewController<UTAccountChooser> *panel=[(UIViewController<UTAccountChooser> *)[cls alloc] initWithEnteringFrom:0];
+            if(panel){
+                utChooser=panel;
+                [panel addToViewController:host];
+                if(panel.parentViewController || panel.viewIfLoaded.window || panel.presentingViewController)return;
+            }
+        }
+    } @catch(__unused NSException *e){}
+    id item=UTProfileItem();
+    SEL action=NSSelectorFromString(@"customHandleLongPress");
+    @try {
+        if([item respondsToSelector:action])((void(*)(id,SEL))objc_msgSend)(item,action);
+    } @catch(__unused NSException *e){CLDLog(@"UnityTok: account picker unavailable");}
 }
 
 @interface CLDM3Item : UIControl
@@ -337,18 +380,27 @@ static BOOL UnityTokOpenAccounts(void) {
 @property (nonatomic, strong) UILabel *badge;
 @property (nonatomic, weak) UIView *source;    // TikTok's button
 @property (nonatomic) BOOL plus, avatar;
-@property(nonatomic,strong) UILongPressGestureRecognizer *accountHold;
+@property(nonatomic) BOOL profileTab;
 @end
 @implementation CLDM3Item
-- (void)unityTokSwitch:(UILongPressGestureRecognizer *)gesture {
-    if(gesture.state!=UIGestureRecognizerStateBegan || ![CLDSettings.shared boolForKey:@"profile.quickSwitch"])return;
-    if(UnityTokOpenAccounts())return;
-    UIView *source=self.source;
-    SEL action=NSSelectorFromString(@"onLongTapWithSender:");
-    if(![source respondsToSelector:action])return;
-    @try {
-        ((void(*)(id,SEL,id))objc_msgSend)(source,action,gesture);
-    } @catch(__unused NSException *e){}
+@end
+
+@interface UTProfilePress : NSObject <UIGestureRecognizerDelegate>
+@end
+@implementation UTProfilePress
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
+    if(![CLDSettings.shared boolForKey:@"profile.quickSwitch"])return NO;
+    for(UIView *v=touch.view;v && v!=gesture.view;v=v.superview){
+        if([v isKindOfClass:CLDM3Item.class])return ((CLDM3Item *)v).profileTab;
+        if([v isKindOfClass:NSClassFromString(@"TTKTabBarButton")])return UTIsProfileTab(v);
+    }
+    return NO;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    return [other isKindOfClass:UILongPressGestureRecognizer.class];
+}
+- (void)held:(UILongPressGestureRecognizer *)gesture {
+    if(gesture.state==UIGestureRecognizerStateBegan)UTOpenChooser(gesture.view);
 }
 @end
 
@@ -913,7 +965,7 @@ static BOOL CLDGestureOutside(UIGestureRecognizer *o, UIView *bar) { return !o.v
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
     if (g != _press) return YES;
-    if([self itemAtX:[g locationInView:self].x].accountHold.enabled)return NO;
+    if([self itemAtX:[g locationInView:self].x].profileTab && [CLDSettings.shared boolForKey:@"profile.quickSwitch"])return NO;
     CLDM3Item *sel = [self selectedItem];
     return CLDBarDesign() == 1 && sel && CGRectContainsPoint(CGRectInset(sel.frame, -2, -8), [g locationInView:self]);
 }
@@ -1392,11 +1444,6 @@ static UIColor *CLDBlendColor(UIColor *a, UIColor *b, CGFloat t) {
 
 - (CLDM3Item *)makeItem {
     CLDM3Item *it = [CLDM3Item new];
-    UILongPressGestureRecognizer *switcher=[[UILongPressGestureRecognizer alloc]initWithTarget:it action:@selector(unityTokSwitch:)];
-    switcher.minimumPressDuration=.42;
-    switcher.enabled=NO;
-    [it addGestureRecognizer:switcher];
-    it.accountHold=switcher;
     it.pill = [UIView new];
     it.pill.userInteractionEnabled = NO;
     it.pill.layer.cornerCurve = kCACornerCurveContinuous;
@@ -1716,9 +1763,7 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
             if(custom.length) title=custom;
         }
         it.avatar = role == 3 && gAvatar;
-        BOOL profileTab=role==3 || (role<0 && !title.length && i+1==btns.count && !it.plus);
-        BOOL allowHold=profileTab && [CLDSettings.shared boolForKey:@"profile.quickSwitch"];
-        if(it.accountHold.enabled!=allowHold)it.accountHold.enabled=allowHold;
+        it.profileTab=role==3 || (role<0 && !it.plus && UTIsProfileTab(b));
         BOOL on = (NSInteger)i == sel && !it.plus;
         // Kept on every tab (a closing one fades it out); TikTok blanks the home title while
         // it refreshes — the last real title stays.
@@ -2507,6 +2552,26 @@ static UIView *CLDCommonAncestor(NSArray<UIView *> *views) {
 
 static const void *kPlateShrunkKey = &kPlateShrunkKey;
 extern BOOL UTHasProfileCard(UIView *header);
+extern UILabel *UTProfileMetricNumber(UILabel *caption,UIView *host);
+// Preserve the native row and hit targets. Reset these label transforms before
+// the next measurement so repeated layouts never accumulate offsets.
+static void UTCenterMetric(UILabel *label,UIView *host,CGRect box,BOOL caption,NSHashTable *changed){
+    if(!label || !label.superview || CGRectIsEmpty(label.bounds))return;
+    CGRect from=[label convertRect:label.bounds toView:host];
+    CGFloat ink=MIN(CGRectGetWidth(from),label.intrinsicContentSize.width*from.size.width/label.bounds.size.width);
+    CGFloat avail=box.size.width-9;
+    if(ink<=0 || avail<16)return;
+    CGFloat scale=MIN(1,avail/ink);
+    CGFloat y=CGRectGetMinY(box)+box.size.height*(caption?.735:.325);
+    CGPoint to=[host convertPoint:CGPointMake(CGRectGetMidX(box),y) toView:label.superview];
+    CGFloat dx=to.x-label.center.x;
+    if(label.textAlignment==NSTextAlignmentLeft || label.textAlignment==NSTextAlignmentNatural)
+        dx+=.5*(label.bounds.size.width-MIN(label.bounds.size.width,label.intrinsicContentSize.width))*scale;
+    else if(label.textAlignment==NSTextAlignmentRight)
+        dx-=.5*(label.bounds.size.width-MIN(label.bounds.size.width,label.intrinsicContentSize.width))*scale;
+    label.transform=CGAffineTransformScale(CGAffineTransformMakeTranslation(dx,to.y-label.center.y),scale,scale);
+    [changed addObject:label];
+}
 static void CLDProfilePlate(UIViewController *vc) {
     if (!vc.isViewLoaded || !vc.view.window) return;
     UIView *plate = objc_getAssociatedObject(vc, kPlateKey);
@@ -2546,9 +2611,12 @@ static void CLDProfilePlate(UIViewController *vc) {
     // when found (the old estimate made the plate too tall, up into the badges), else a
     // tight guess.
     CGRect u = CGRectNull;
+    NSMapTable *numbers=[NSMapTable strongToStrongObjectsMapTable];
     for (UIView *l in labels) {
         CGRect f = [l convertRect:l.bounds toView:host];
-        CGRect num = CGRectNull;
+        UILabel *value=UTProfileMetricNumber((UILabel *)l,host);
+        if(value)[numbers setObject:value forKey:l];
+        CGRect num=value?[value convertRect:value.bounds toView:host]:CGRectNull;
         for (UIView *scope = l.superview; scope && scope != host.superview && CGRectIsNull(num); scope = scope.superview) {
             for (UIView *v in scope.subviews) {
                 if (v == l || v.hidden || ![v isKindOfClass:UILabel.class]) continue;
@@ -2556,7 +2624,9 @@ static void CLDProfilePlate(UIViewController *vc) {
                 if ([t rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet].location == NSNotFound) continue;
                 CGRect g = [v convertRect:v.bounds toView:host];
                 if (CGRectGetMaxY(g) <= CGRectGetMinY(f) + 2 && CGRectGetMinY(f) - CGRectGetMaxY(g) < f.size.height * 1.5
-                    && CGRectGetMaxX(g) > CGRectGetMinX(f) && CGRectGetMinX(g) < CGRectGetMaxX(f)) num = CGRectUnion(num, g);
+                    && CGRectGetMaxX(g) > CGRectGetMinX(f) && CGRectGetMinX(g) < CGRectGetMaxX(f) && ![t hasPrefix:@"+"]){
+                    num=g;[numbers setObject:v forKey:l];break;
+                }
             }
             if (scope == host) break;
         }
@@ -2669,24 +2739,8 @@ static void CLDProfilePlate(UIViewController *vc) {
         CGFloat y=CGRectGetMidX([b convertRect:b.bounds toView:host]);
         return x<y?NSOrderedAscending:x>y?NSOrderedDescending:NSOrderedSame;
     }];
-    CGFloat mid[3], edges[4]={0,0,0,f.size.width};
-    for(int j=0;j<3;j++){
-        UIView *label=labels[j];
-        mid[j]=CGRectGetMidX([label convertRect:label.bounds toView:host])-f.origin.x;
-        if(j)edges[j]=(mid[j-1]+mid[j])/2;
-    }
-    for(int j=0;j<3;j++){
-        CGFloat space=2*MIN(mid[j]-edges[j],edges[j+1]-mid[j])-10;
-        if(space<24){plate.hidden=YES;return;}
-        UILabel *label=(UILabel *)labels[j];
-        CGFloat w=MAX(CGRectGetWidth([label convertRect:label.bounds toView:host]),[label sizeThatFits:CGSizeMake(500,40)].width);
-        if(w>space){
-            if(!shrunk){shrunk=[NSHashTable weakObjectsHashTable];objc_setAssociatedObject(vc,kPlateShrunkKey,shrunk,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
-            CGFloat scale=MIN(1,space/w);
-            label.transform=CGAffineTransformMakeScale(scale,scale);
-            [shrunk addObject:label];
-        }
-    }
+    if(!shrunk){shrunk=[NSHashTable weakObjectsHashTable];objc_setAssociatedObject(vc,kPlateShrunkKey,shrunk,OBJC_ASSOCIATION_RETAIN_NONATOMIC);}
+    CGFloat step=f.size.width/3.;
     plate.frame = f;
     plate.layer.cornerRadius = MIN(16, f.size.height / 2.0);   // 2.1.12: a Material 3 card, not a pill
     plate.backgroundColor=UIColor.clearColor;
@@ -2697,7 +2751,11 @@ static void CLDProfilePlate(UIViewController *vc) {
             card.layer.cornerCurve=kCACornerCurveContinuous;
             [plate addSubview:card];
         }
-        card.frame=CGRectMake(edges[col]+2,0,edges[col+1]-edges[col]-4,plate.bounds.size.height);
+        card.frame=CGRectMake(col*step+2,0,step-4,plate.bounds.size.height);
+        CGRect box=CGRectOffset(card.frame,f.origin.x,f.origin.y);
+        UILabel *caption=(UILabel *)labels[col];
+        UTCenterMetric([numbers objectForKey:caption],host,box,NO,shrunk);
+        UTCenterMetric(caption,host,box,YES,shrunk);
         card.layer.cornerRadius=MIN(16,plate.bounds.size.height*.35);
         card.layer.maskedCorners=15;
         card.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:col==1?.22:.13];
@@ -3244,41 +3302,38 @@ static void CLDRelayoutLifted(void) {
 
 
 BOOL CLDModDisabled(void);
-%group UnityTokProfileRoute
-%hook TTKTabBarProfileItem
-- (NSInteger)itemType {
-    unityTokProfileItem=self;
-    return %orig;
-}
-- (NSInteger)itemTypeForRoute {
-    unityTokProfileItem=self;
-    return %orig;
+%group UTTabPress
+%hook TTKTabBar
+- (void)didMoveToWindow {
+    %orig;
+    UIView *bar=(UIView *)self;
+    static char pressKey;
+    if(!bar.window || objc_getAssociatedObject(bar,&pressKey))return;
+    UTProfilePress *delegate=[UTProfilePress new];
+    objc_setAssociatedObject(bar,&pressKey,delegate,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc]initWithTarget:delegate action:@selector(held:)];
+    hold.delegate=delegate;hold.minimumPressDuration=.38;hold.allowableMovement=16;
+    hold.cancelsTouchesInView=YES;[bar addGestureRecognizer:hold];
 }
 %end
 %end
-
 %group UnityTokNativeHold
 %hook TTKTabBarButton
-- (BOOL)isEnableLongClick {
-    if(CLDTabRole(CLDTabTitle((UIView *)self))==3 && [CLDSettings.shared boolForKey:@"profile.quickSwitch"])return YES;
-    return %orig;
-}
 - (void)onLongTapWithSender:(id)sender {
-    if(CLDTabRole(CLDTabTitle((UIView *)self))==3 && [CLDSettings.shared boolForKey:@"profile.quickSwitch"] &&
-       (![sender isKindOfClass:UILongPressGestureRecognizer.class] || [(UILongPressGestureRecognizer *)sender state]==UIGestureRecognizerStateBegan) &&
-       UnityTokOpenAccounts())return;
+    if([CLDSettings.shared boolForKey:@"profile.quickSwitch"] && UTIsProfileTab((UIView *)self)){
+        if(![sender isKindOfClass:UILongPressGestureRecognizer.class] || [(UILongPressGestureRecognizer *)sender state]==UIGestureRecognizerStateBegan)
+            UTOpenChooser((UIView *)self);
+        return;
+    }
     %orig;
 }
 %end
 %end
 
 %ctor {
-    if (CLDModDisabled()) return;   // 2.1.1 version gate: a revoked version installs nothing
-    Class profileClass=NSClassFromString(@"TTKTabBarProfileItem");
-    if([profileClass instancesRespondToSelector:@selector(itemType)] && [profileClass instancesRespondToSelector:@selector(itemTypeForRoute)]) {
-        %init(UnityTokProfileRoute);
-    }
-    if(NSClassFromString(@"TTKTabBarButton")) {
+    if (CLDModDisabled())return;
+    if(NSClassFromString(@"TTKTabBar")){ %init(UTTabPress); }
+    if([NSClassFromString(@"TTKTabBarButton") instancesRespondToSelector:NSSelectorFromString(@"onLongTapWithSender:")]){
         %init(UnityTokNativeHold);
     }
     id banner = [CLDSettings.shared objectForKey:@"feature.profileBanner"];

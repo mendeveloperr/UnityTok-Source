@@ -626,8 +626,43 @@ id UTVisibleEngine(UIWindow *window) {
     return paused;
 }
 
+static _Atomic(bool) utPlaybackSuspended;
+static NSHashTable *utLiveRooms;
+static void UTPauseLayers(CALayer *layer){
+    if([layer isKindOfClass:AVPlayerLayer.class])[((AVPlayerLayer *)layer).player pause];
+    for(CALayer *child in layer.sublayers)UTPauseLayers(child);
+}
+static void UTPauseMedia(void){
+    utPlaybackSuspended=true;
+    for(id room in utLiveRooms.allObjects)
+        ((void(*)(id,SEL))objc_msgSend)(room,NSSelectorFromString(@"pauseRoom"));
+    SEL pause=NSSelectorFromString(@"pause");
+    for(id engine in gEngines.allObjects)if([engine respondsToSelector:pause])
+        ((void(*)(id,SEL))objc_msgSend)(engine,pause);
+    for(UIWindow *window in UIApplication.sharedApplication.windows)UTPauseLayers(window.layer);
+    AVAudioSession *session=AVAudioSession.sharedInstance;
+    if([session.category isEqualToString:AVAudioSessionCategoryPlayback])
+        [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+}
+%group UTLivePlayback
+%hook UTLiveAudience
+- (void)startPlayIfNeeded {
+    if(utPlaybackSuspended)return;
+    __weak id weakRoom=self;
+    void (^track)(void)=^{
+        id room=weakRoom;
+        if(!room)return;
+        [utLiveRooms addObject:room];
+        if(utPlaybackSuspended)((void(*)(id,SEL))objc_msgSend)(room,NSSelectorFromString(@"pauseRoom"));
+    };
+    if(NSThread.isMainThread)track();else dispatch_async(dispatch_get_main_queue(),track);
+    %orig;
+}
+%end
+%end
 %hook TTVideoEngine
 - (void)play {
+    if(utPlaybackSuspended)return;
     %orig;
     __weak id player=self;
     void (^track)(void)=^{
@@ -635,6 +670,8 @@ id UTVisibleEngine(UIWindow *window) {
         if(!engine)return;
         if (!gEngines) gEngines = [NSHashTable weakObjectsHashTable];
         [gEngines addObject:engine];
+        if(utPlaybackSuspended && [engine respondsToSelector:@selector(pause)])
+            ((void(*)(id,SEL))objc_msgSend)(engine,@selector(pause));
     };
     if(NSThread.isMainThread) track(); else dispatch_async(dispatch_get_main_queue(),track);
 }
@@ -647,6 +684,19 @@ BOOL CLDModDisabled(void);
     if(![UnityTokPreferencesOrStandard() objectForKey:@"video.backdrop"]){
         id legacy=[prefs objectForKey:@"video.ambient"];
         [prefs setBool:(!legacy || [legacy boolValue] || [prefs boolForKey:@"video.dynamic"]) forKey:@"video.backdrop"];
+    }
+    NSNotificationCenter *nc=NSNotificationCenter.defaultCenter;
+    for(NSString *name in @[UIApplicationDidEnterBackgroundNotification,UIApplicationProtectedDataWillBecomeUnavailable]){
+        [nc addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){UTPauseMedia();}];
+    }
+    for(NSString *name in @[UIApplicationWillEnterForegroundNotification,UIApplicationDidBecomeActiveNotification]){
+        [nc addObserverForName:name object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){utPlaybackSuspended=false;}];
+    }
+    Class audience=objc_getClass("_TtC11GBLLiveRoom29AudiencePlayStatusServiceImpl");
+    if([audience instancesRespondToSelector:NSSelectorFromString(@"startPlayIfNeeded")] &&
+       [audience instancesRespondToSelector:NSSelectorFromString(@"pauseRoom")]){
+        utLiveRooms=[NSHashTable weakObjectsHashTable];
+        %init(UTLivePlayback,UTLiveAudience=audience);
     }
     if (!objc_getClass("TTVideoEngine")) return;
     %init;

@@ -563,12 +563,7 @@ static const NSInteger kGroupTag = 7707;
         _titles[i].text = [NSString stringWithFormat:@"%@: %@", _specs[i][0], [NSString stringWithFormat:_specs[i][4], _sliders[i].value]];
 }
 - (void)moved:(UISlider *)sl {
-    NSUInteger i=[_sliders indexOfObject:sl];
-    if(i!=NSNotFound && [_specs[i][1] isEqual:@"ut.eye.percent"]){
-        sl.value=roundf(sl.value);
-        sl.accessibilityValue=[NSString stringWithFormat:@"%.0f%%",sl.value];
-        if(!sl.tracking)[self done:sl];
-    }
+
     [self label];
 }
 - (void)done:(UISlider *)sl {
@@ -603,7 +598,12 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
     BOOL _pickingSettings;      // the open document picker is for «Импорт настроек», not a font
     BOOL _pickingEmoji;         // … or for «Шрифт эмодзи» → «Свой файл»
     CLDTileGrid *_grid;         // 0.70: the section tiles (drag to reorder, resize)
-    UISegmentedControl *_utBell;
+    UIButton *_utBell;
+    BOOL _utEditing;
+    NSHashTable<UIView *> *_utPanels;
+    UIView *_utLift;
+    __weak UIView *_utDrop;
+    NSDictionary *_utSectionIDs;
     UIButton *_utDone;
     UILabel *_utHomeTitle;
     BOOL _menuPressAdded;
@@ -674,8 +674,10 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
         _utDone=[UIButton buttonWithType:UIButtonTypeSystem];_utDone.hidden=YES;
         [_utDone setTitle:CLDL(@"Готово") forState:UIControlStateNormal];
         [_utDone addTarget:self action:@selector(endGridEditing) forControlEvents:UIControlEventTouchUpInside];
-        _utBell=[[UISegmentedControl alloc] initWithItems:@[[UIImage systemImageNamed:@"bell.fill"]]];_utBell.momentary=YES;
-        [_utBell addTarget:self action:@selector(utInbox) forControlEvents:UIControlEventValueChanged];
+        _utBell=[UIButton buttonWithType:UIButtonTypeSystem];
+        [_utBell setImage:[UIImage systemImageNamed:@"bell.fill"] forState:UIControlStateNormal];
+        _utBell.layer.cornerRadius=22;_utBell.clipsToBounds=YES;
+        [_utBell addTarget:self action:@selector(utInbox) forControlEvents:UIControlEventTouchUpInside];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(utMailChanged:) name:@"UTMailChanged" object:nil];
         _utBell.accessibilityLabel=@"Уведомления";
         for(UIView *v in @[close,_utHomeTitle,picker,_utDone,_utBell]){
@@ -691,7 +693,7 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
             [close.heightAnchor constraintEqualToConstant:44],[close.widthAnchor constraintEqualToConstant:44],
             [_utHomeTitle.leadingAnchor constraintEqualToAnchor:close.trailingAnchor constant:12],
             [_utHomeTitle.trailingAnchor constraintLessThanOrEqualToAnchor:_utBell.leadingAnchor constant:-4],
-            [_utBell.widthAnchor constraintEqualToConstant:40],[_utBell.heightAnchor constraintEqualToAnchor:picker.heightAnchor],
+            [_utBell.widthAnchor constraintEqualToConstant:44],[_utBell.heightAnchor constraintEqualToConstant:44],
             [_utBell.trailingAnchor constraintEqualToAnchor:picker.leadingAnchor constant:-9],
             [picker.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
             [_utDone.trailingAnchor constraintEqualToAnchor:header.trailingAnchor],
@@ -1575,15 +1577,15 @@ static AVAudioPlayer *gMeow;
         @"feed.smartPause": CLDL(@"Когда проводные или Bluetooth-наушники отключаются, текущий ролик в ленте ставится на паузу. При подключении он не запустится сам. Снятие одного наушника без отключения звука зависит от датчиков гарнитуры."),
         @"settings.screenshotMark": CLDL(@"В портретном режиме UnityTok помещает логотип в область камеры на iPhone с Dynamic Island. Цвет и стиль зависят от темы. Если iOS перекрыла знак, выбери готовый снимок ниже и сохрани копию через «Поделиться». Оригинал останется без изменений."),
         @"particles.enabled": CLDL(@"Выбери эффект, область, плотность и скорость. При отключении выбор сохранится. Новогодний снег настраивается отдельно в оформлении."),
-        @"winter.garland": CLDL(@"На ёлке в NewYear UI каждый огонёк представлен лампочкой. После подтверждения продления она загорается. Серые огоньки не светятся."),
-        @"ut.eye": @"Включи кнопку, и слева от верхних вкладок появится глаз. Нажми на него, чтобы сделать полупрозрачными вкладки, поиск, описание, метку «Фото» и кнопки ленты. Настройка сохраняется при перелистывании. Нажми ещё раз, чтобы всё вернуть. Чем выше процент, тем меньше видно интерфейс. Сам глаз остаётся видимым.",
+        @"winter.garland": CLDL(@"В разделе «Огонёк» каждая лампочка соответствует одному чату. После подтверждения продления она загорается. Серые огоньки не светятся."),
+        @"ut.eye": @"Глаз вверху ленты включает простой экран TikTok. Вкладки, поиск, описание и боковые кнопки скрываются, управление видео остаётся. Листай ролики и фотографии. Номер фото виден по центру над полосой просмотра. Нажми глаз ещё раз или нажми крестик, чтобы вернуть интерфейс.",
         @"feed.nextPart": @"Для роликов с номером части в описании или субтитрах UnityTok проверяет публикации автора. Если совпадения нет, кнопка открывает поиск TikTok по названию.",
         @"settings.spinChips": CLDL(@"Фигура рядом с включённым переключателем делает один оборот за 18 секунд. При выключении вращение останавливается."),
         @"settings.expandCards": CLDL(@"В Material Old, Material New и NewYear UI подраздел раскрывается из нажатой карточки. Уменьшение движения в iOS отключает эффект."),
         @"settings.touchWave": CLDL(@"При касании строки или переключателя по ней расходится мягкая волна выбранного акцента."),
         @"winter.snow": CLDL(@"Лёгкий снег поверх приложения только в новогодней теме. При уменьшении движения он отключается."),
         @"feed.cleanScreen": CLDL(@"Без касаний выбранные элементы ленты постепенно становятся прозрачнее. Касание или пролистывание сразу возвращает интерфейс. Задержку, видимость и список элементов можно поменять под переключателем."),
-        @"loader.unitytok": CLDL(@"Во время загрузки появляется логотип UnityTok. Выключи переключатель, чтобы вернулся штатный индикатор."),
+        @"loader.unitytok": @"Выбери индикатор загрузки без логотипа. Варианты «Кольцо», «Волна» и «Фигура» показаны в предпросмотре. Выключи функцию, чтобы вернуть индикатор TikTok.",
         @"feature.konata": CLDL(@"Раскрой строку, чтобы выбрать количество, размер, звук и картинку юников. Нажми на юника для звука или перетащи его."),
         @"feed.seekEnabled": @"Оставляет полосу на экране во время просмотра. В режиме «Чистый экран» действует его собственная настройка видимости.",
         @"feed.intensityEnabled": @"Меняет силу выбранной анимации листания. Когда отключено, используется обычная интенсивность. Сначала выбери анимацию листания.",
@@ -1675,7 +1677,7 @@ static AVAudioPlayer *gMeow;
 - (UIView *)utQuickButton {
     UIButton *button=[UIButton buttonWithType:UIButtonTypeSystem];
     [button setImage:[UIImage systemImageNamed:@"slider.horizontal.3"] forState:UIControlStateNormal];
-    button.accessibilityLabel=@"Изменить быстрые функции";
+    button.accessibilityLabel=@"Изменить быстрые функции и порядок разделов";
     button.tag=117200;
     button.layer.cornerRadius=22;
     [button.widthAnchor constraintEqualToConstant:44].active=YES;
@@ -1684,6 +1686,77 @@ static AVAudioPlayer *gMeow;
     return button;
 }
 - (void)utEditQuick {
+    if(self.presentedViewController || _utEditing)return;
+    [self.search resignFirstResponder];self.search.text=@"";
+    _utEditing=YES;[self gridEditing:YES];[self rebuild];
+}
+- (void)utMovePanel:(NSUInteger)from to:(NSInteger)to quick:(BOOL)quick {
+    NSMutableArray *keys=quick?[UTOrderedKeys(_utQuickCatalog) mutableCopy]:[_tiles mutableCopy];
+    if(to<0 || to>=keys.count || from>=keys.count || from==to)return;
+    NSString *key=keys[from];[keys removeObjectAtIndex:from];[keys insertObject:key atIndex:to];
+    if(!quick)for(NSUInteger i=0;i<keys.count;i++)keys[i]=_utSectionIDs[keys[i]]?:keys[i];
+    [CLDSettings.shared setObject:keys.copy forKey:quick?UTQuickOrder:@"ut.section.order"];
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    CGPoint offset=self.scroll.contentOffset;
+    [self rebuild];[self.view layoutIfNeeded];
+    self.scroll.contentOffset=offset;
+}
+- (void)utDragPanel:(UILongPressGestureRecognizer *)drag {
+    UIView *tile=drag.view;
+    BOOL quick=tile.tag>=30000;
+    CGPoint point=[drag locationInView:self.view];
+    if(drag.state==UIGestureRecognizerStateBegan){
+        _utLift=[tile snapshotViewAfterScreenUpdates:NO];_utLift.userInteractionEnabled=NO;
+        _utLift.transform=CGAffineTransformMakeScale(.9,.9);
+        [self.view addSubview:_utLift];tile.alpha=.32;
+    }
+    _utLift.center=point;
+    UIView *target=nil;
+    for(UIView *candidate in _utPanels.allObjects){
+        if((candidate.tag>=30000)!=quick)continue;
+        if(CGRectContainsPoint(candidate.bounds,[drag locationInView:candidate])){target=candidate;break;}
+    }
+    if(_utDrop!=target){
+        _utDrop.layer.borderWidth=0;_utDrop=target;
+        _utDrop.layer.borderColor=CLDTheme.shared.accentBright.CGColor;_utDrop.layer.borderWidth=3;
+    }
+    if(drag.state==UIGestureRecognizerStateEnded || drag.state==UIGestureRecognizerStateCancelled || drag.state==UIGestureRecognizerStateFailed){
+        [_utLift removeFromSuperview];_utLift=nil;tile.alpha=1;_utDrop.layer.borderWidth=0;_utDrop=nil;
+        if(target && drag.state==UIGestureRecognizerStateEnded)[self utMovePanel:tile.tag%10000 to:target.tag%10000 quick:quick];
+    }
+}
+- (void)utEditPanel:(UIControl *)tile index:(NSUInteger)i quick:(BOOL)quick {
+    tile.tag=(quick?30000:20000)+i;
+    [_utPanels addObject:tile];
+    [tile removeTarget:nil action:NULL forControlEvents:UIControlEventAllEvents];
+    for(UIView *v in tile.subviews)if([v isKindOfClass:UIControl.class])v.hidden=YES;
+    UIView *shield=[UIView new];shield.translatesAutoresizingMaskIntoConstraints=NO;[tile addSubview:shield];
+    [NSLayoutConstraint activateConstraints:@[[shield.leadingAnchor constraintEqualToAnchor:tile.leadingAnchor],
+        [shield.trailingAnchor constraintEqualToAnchor:tile.trailingAnchor],[shield.topAnchor constraintEqualToAnchor:tile.topAnchor],
+        [shield.bottomAnchor constraintEqualToAnchor:tile.bottomAnchor]]];
+    UILongPressGestureRecognizer *lift=[[UILongPressGestureRecognizer alloc]initWithTarget:self action:@selector(utDragPanel:)];
+    lift.minimumPressDuration=.18;[tile addGestureRecognizer:lift];
+    __weak typeof(self) weak=self;
+    for(int dir=-1;dir<=1;dir+=2){
+        UIButton *btn=[UIButton buttonWithType:UIButtonTypeSystem];
+        [btn setImage:[UIImage systemImageNamed:dir<0?@"arrow.up.circle.fill":@"arrow.down.circle.fill"] forState:UIControlStateNormal];
+        btn.accessibilityLabel=dir<0?@"Переместить раньше":@"Переместить позже";
+        btn.tintColor=UTPanelInk(tile.backgroundColor);
+        btn.enabled=dir<0?i>0:i+1<(quick?UTOrderedKeys(_utQuickCatalog).count:_tiles.count);
+        btn.translatesAutoresizingMaskIntoConstraints=NO;[shield addSubview:btn];
+        [NSLayoutConstraint activateConstraints:@[[btn.topAnchor constraintEqualToAnchor:shield.topAnchor],
+            [btn.leadingAnchor constraintEqualToAnchor:shield.leadingAnchor constant:dir<0?4:48],
+            [btn.widthAnchor constraintEqualToConstant:44],[btn.heightAnchor constraintEqualToConstant:44]]];
+        [btn addAction:[UIAction actionWithHandler:^(UIAction *a){[weak utMovePanel:i to:(NSInteger)i+dir quick:quick];}] forControlEvents:UIControlEventTouchUpInside];
+    }
+    if(UTFeel()!=2 && !CLDSettings.shared.perfMode && !UIAccessibilityIsReduceMotionEnabled()){
+        CAKeyframeAnimation *wiggle=[CAKeyframeAnimation animationWithKeyPath:@"transform.rotation.z"];
+        wiggle.values=@[@(-.017),@(.017),@(-.017)];wiggle.duration=.26+.018*(i%3);
+        wiggle.timeOffset=.11*(i%2);wiggle.repeatCount=HUGE_VALF;
+        [tile.layer addAnimation:wiggle forKey:@"ut.edit.wiggle"];
+    }
+}
+- (void)utChooseQuick {
     if(self.presentedViewController)return;
     UTQuickEditor *editor=[[UTQuickEditor alloc]initWithStyle:UITableViewStyleInsetGrouped];
     editor.catalog=[_utQuickCatalog copy];
@@ -1767,10 +1840,14 @@ static AVAudioPlayer *gMeow;
         [labels.topAnchor constraintGreaterThanOrEqualToAnchor:tile.topAnchor constant:44],
         [labels.bottomAnchor constraintEqualToAnchor:tile.bottomAnchor constant:-13]]];
     __weak typeof(self) weak=self;
-    [info addAction:[UIAction actionWithHandler:^(UIAction *a){[weak showDetailOf:row];}] forControlEvents:UIControlEventTouchUpInside];
+    BOOL quick=!self.page && row.onToggle!=nil;
+    BOOL hasSwitch=row.onToggle!=nil && (quick || self.subpage);
+    BOOL options=row.disclosure || row.below!=nil || row.onTap!=nil;
+    BOOL settings=(hasSwitch && options) || (!hasSwitch && self.subpage);
     tile.accessibilityLabel=row.titleText;
-    [tile addAction:[UIAction actionWithHandler:^(UIAction *a){
-        if(!weak.page && row.onToggle)return;
+    void (^open)(UIAction *)=^(UIAction *a){
+        CLDSettingsViewController *owner=weak;if(!owner || owner->_utEditing)return;
+        if(quick){[weak openFunctionPage:[@"fn:" stringByAppendingString:row.titleText]];return;}
         if(weak.subpage){
             CLDSettingsViewController *page=[CLDSettingsViewController new];
             page.page=weak.page;page.subpage=weak.subpage;page.utFunction=row.titleText;
@@ -1778,13 +1855,18 @@ static AVAudioPlayer *gMeow;
             page.utFunctionKey=objc_getAssociatedObject(row,&utQuickKey);
             [weak utPresentFunction:page];
         } else if(weak.page) [weak openSub:row.titleText source:a.sender]; else if(row.onTap)row.onTap();
-    }] forControlEvents:UIControlEventTouchUpInside];
-    BOOL quick=!self.page && row.onToggle!=nil;
-    if(quick){
+    };
+    if(!hasSwitch || options)[tile addAction:[UIAction actionWithHandler:open] forControlEvents:UIControlEventTouchUpInside];
+    if(settings){
+        info.accessibilityLabel=[@"Настройки · " stringByAppendingString:row.titleText?:@""];
+        [info setImage:[UIImage systemImageNamed:@"slider.horizontal.3"] forState:UIControlStateNormal];
+        [info addAction:[UIAction actionWithHandler:open] forControlEvents:UIControlEventTouchUpInside];
+    }else if(!hasSwitch)[info addAction:[UIAction actionWithHandler:^(UIAction *a){[weak showDetailOf:row];}] forControlEvents:UIControlEventTouchUpInside];
+    if(hasSwitch){
         sub.text=row.subtitleText;
         sub.numberOfLines=2;sub.lineBreakMode=NSLineBreakByTruncatingTail;
     }
-    if(material && !quick){
+    if(material && !hasSwitch){
         tile.layer.cornerRadius=22+variant*4;
         UIView *disc=[UIView new];disc.translatesAutoresizingMaskIntoConstraints=NO;disc.userInteractionEnabled=NO;
         disc.layer.cornerRadius=27;disc.layer.cornerCurve=kCACornerCurveContinuous;
@@ -1793,45 +1875,47 @@ static AVAudioPlayer *gMeow;
         [NSLayoutConstraint activateConstraints:@[[disc.centerXAnchor constraintEqualToAnchor:art.centerXAnchor],[disc.centerYAnchor constraintEqualToAnchor:art.centerYAnchor],[disc.widthAnchor constraintEqualToConstant:72],[disc.heightAnchor constraintEqualToConstant:72]]];
         disc.transform=CGAffineTransformMakeRotation(.58);
         art.tintColor=[fg colorWithAlphaComponent:.58];art.transform=CGAffineTransformMakeScale(.55,.55);
-    }else if(theme.design==CLDDesignTikTok || quick){
+    }else if(theme.design==CLDDesignTikTok || hasSwitch){
         tile.layer.cornerRadius=23;
         tile.backgroundColor=UTPanelTone(quick?(row.isOn?.65:.19):row.onToggle?(row.isOn?.58:.19):(i%3==0?.54:.34));
         title.textColor=UTPanelInk(tile.backgroundColor);
         sub.textColor=[title.textColor colorWithAlphaComponent:.87];
         info.backgroundColor=UIColor.clearColor;
         info.tintColor=[title.textColor colorWithAlphaComponent:.72];
-        info.hidden=quick;
-        UTPanelWave *wave=theme.design==CLDDesignTikTok?UTAddWave(tile,[title.textColor colorWithAlphaComponent:.33]):nil;
-        if(quick){
+        if(hasSwitch){
             CLDSealToggle *toggle=[CLDSealToggle new];
             toggle.translatesAutoresizingMaskIntoConstraints=NO;
             toggle.on=row.isOn;
-            toggle.userInteractionEnabled=NO;
+            toggle.isAccessibilityElement=YES;toggle.accessibilityLabel=row.titleText;
+            toggle.accessibilityValue=toggle.on?CLDL(@"Включено"):CLDL(@"Выключено");
             [tile addSubview:toggle];
             [NSLayoutConstraint activateConstraints:@[
                 [toggle.topAnchor constraintEqualToAnchor:tile.topAnchor constant:9],
                 [toggle.trailingAnchor constraintEqualToAnchor:tile.trailingAnchor constant:-12],
                 [toggle.widthAnchor constraintEqualToConstant:52],[toggle.heightAnchor constraintEqualToConstant:36],
-                [labels.topAnchor constraintGreaterThanOrEqualToAnchor:toggle.bottomAnchor constant:5]]];
-            tile.isAccessibilityElement=YES;
-            tile.accessibilityTraits=UIAccessibilityTraitButton;
-            tile.accessibilityValue=toggle.on?CLDL(@"Включено"):CLDL(@"Выключено");
+                [labels.topAnchor constraintGreaterThanOrEqualToAnchor:toggle.bottomAnchor constant:7]]];
+            tile.isAccessibilityElement=NO;
             __weak UIControl *weakTile=tile;
-            [tile addAction:[UIAction actionWithHandler:^(__unused UIAction *a){
-                BOOL on=!toggle.on;
+            __weak CLDSealToggle *weakToggle=toggle;
+            void (^apply)(UIAction *)=^(UIAction *action){
+                CLDSettingsViewController *owner=weak;if(!owner || owner->_utEditing)return;
+                BOOL on=action.sender==weakToggle?weakToggle.on:!weakToggle.on;
                 row.on=on;
                 row.onToggle(on);
-                [toggle setOn:on animated:UTFeel()!=2];
+                [weakToggle setOn:on animated:UTFeel()!=2];
                 UIColor *back=UTPanelTone(on?.65:.19);
-                weakTile.accessibilityValue=on?CLDL(@"Включено"):CLDL(@"Выключено");
+                weakToggle.accessibilityValue=on?CLDL(@"Включено"):CLDL(@"Выключено");
                 [UIView animateWithDuration:UTTime(.2) animations:^{
                     weakTile.backgroundColor=back;
                     title.textColor=UTPanelInk(back);
                     sub.textColor=[title.textColor colorWithAlphaComponent:.87];
                     art.tintColor=[title.textColor colorWithAlphaComponent:.14];
-                    wave.tintColor=[title.textColor colorWithAlphaComponent:.33];[wave setNeedsLayout];
+                    info.tintColor=title.textColor;
+                    info.backgroundColor=[title.textColor colorWithAlphaComponent:.12];
                 }];
-            }] forControlEvents:UIControlEventTouchUpInside];
+            };
+            [toggle addAction:[UIAction actionWithHandler:apply] forControlEvents:UIControlEventValueChanged];
+            if(!options)[tile addAction:[UIAction actionWithHandler:apply] forControlEvents:UIControlEventTouchUpInside];
         }
         [tile addAction:[UIAction actionWithHandler:^(UIAction *action){
             UIControl *sender=action.sender;
@@ -1856,7 +1940,16 @@ static AVAudioPlayer *gMeow;
         }
         [art.bottomAnchor constraintEqualToAnchor:tile.bottomAnchor constant:14].active=YES;
     }
-    [self utFloat:tile index:i];
+    info.hidden=hasSwitch && !options;
+    if(settings){
+        info.backgroundColor=[title.textColor colorWithAlphaComponent:.12];
+        info.tintColor=title.textColor;info.layer.cornerRadius=22;
+        info.transform=CGAffineTransformMakeTranslation(7,6);
+        for(NSLayoutConstraint *constraint in tile.constraints)
+            if(constraint.firstItem==labels && constraint.firstAttribute==NSLayoutAttributeTop && constraint.secondItem==tile)constraint.constant=55;
+    }
+    if(_utEditing && !self.page)[self utEditPanel:tile index:i quick:quick];
+    else [self utFloat:tile index:i];
     return tile;
 }
 - (UIView *)utNavigation:(NSArray<CLDRowView *> *)rows {
@@ -1877,11 +1970,7 @@ static AVAudioPlayer *gMeow;
     return grid;
 }
 
-- (CLDRowView *)utEyeLevelRow {
-    CLDRowView *row=[[CLDRowView alloc] initWithSymbol:@"eye" title:@"Степень прозрачности" subtitle:nil trailing:CLDTrailingNone];
-    row.below=[[CLDTuneBox alloc] initWithChoice:nil sliders:@[@[@"Прозрачность",@"ut.eye.percent",@0,@100,@"%.0f%%",@90]]];
-    return row;
-}
+
 - (CLDRowView *)utLoaderSample {
     UIView *box=[[UIView alloc]initWithFrame:CGRectMake(0,0,280,78)];
     CLDMorphLoader *sample=[[CLDMorphLoader alloc]initWithFrame:CGRectMake(109,8,62,62)];
@@ -1932,6 +2021,17 @@ static AVAudioPlayer *gMeow;
         [version.centerXAnchor constraintEqualToAnchor:cover.centerXAnchor],[version.topAnchor constraintEqualToAnchor:brand.bottomAnchor constant:4]]];
 }
 - (void)utDashboardSwitches {
+    _utPanels=[NSHashTable weakObjectsHashTable];
+    if(_utEditing){
+        UIButton *choose=[UIButton buttonWithType:UIButtonTypeSystem];
+        choose.backgroundColor=CLDTheme.shared.accentPillBg;
+        choose.tintColor=CLDTheme.shared.accentPillFg;
+        [choose setTitle:@"  Выбрать быстрые функции" forState:UIControlStateNormal];
+        [choose setImage:[UIImage systemImageNamed:@"plus.circle.fill"] forState:UIControlStateNormal];
+        [choose addTarget:self action:@selector(utChooseQuick) forControlEvents:UIControlEventTouchUpInside];
+        [choose.heightAnchor constraintEqualToConstant:48].active=YES;choose.layer.cornerRadius=24;
+        [self.stack addArrangedSubview:choose];
+    }
     NSArray *keys=UTOrderedKeys(_utQuickCatalog);
     for(NSUInteger i=0;i<keys.count;i+=2){
         UIStackView *pair=[UIStackView new];
@@ -2005,40 +2105,30 @@ static AVAudioPlayer *gMeow;
         }] resume];
     }
     [self utDashboardSwitches];
-    NSArray *groups = @[
-        @[@"Основные функции", @"Лента и видео", @"Чаты", @"Приватность", @"Огонёк"],
-        @[@"Оформление", @"Оформление", @"Профиль", @"Развлечения"],
-        @[@"Прочее", @"Что нового", @"Настройки мода", @"Разделы"]
-    ];
-    NSMutableArray *remaining = [_tiles mutableCopy];
-    NSMutableArray *ordered = [NSMutableArray array];
-    __weak typeof(self) ws = self;
-    for (NSArray *group in groups) {
-        NSMutableArray *sections = [NSMutableArray array];
-        for (NSString *key in [group subarrayWithRange:NSMakeRange(1, group.count - 1)]) {
-            NSString *section = CLDL(key);
-            if ([remaining containsObject:section]) {
-                [sections addObject:section];
-                [remaining removeObject:section];
-            }
-        }
-        if (group == groups.lastObject) [sections addObjectsFromArray:remaining];
-        if (!sections.count) continue;
-        [ordered addObjectsFromArray:sections];
-        if(CLDTheme.shared.design==CLDDesignTikTok){
-            if(ordered.count==sections.count)[self.stack addArrangedSubview:[self sectionLabel:CLDL(@"Разделы")]];
-        }else [self.stack addArrangedSubview:[self sectionLabel:CLDL(group.firstObject)]];
-        NSMutableArray *rows = [NSMutableArray array];
-        for (NSString *section in sections) {
-            NSArray *style = [self tileStyleFor:section];
-            CLDRowView *row = [[CLDRowView alloc] initWithSymbol:style.firstObject title:[self tileNameFor:section] subtitle:style.lastObject trailing:CLDTrailingChevron];
-            __weak CLDRowView *anchor = row;
-            row.onTap = ^{ [ws openSection:section from:anchor]; };
-            [rows addObject:row];
-        }
-        [self.stack addArrangedSubview:[self utNavigation:rows]];
+    NSArray *defaults=@[@"Лента и видео",@"Чаты",@"Приватность",@"Огонёк",@"Оформление",@"Профиль",@"Развлечения",@"Что нового",@"Настройки мода",@"Разделы"];
+    NSMutableDictionary *ids=[NSMutableDictionary dictionary];
+    for(NSString *key in defaults)ids[CLDL(key)]=key;
+    _utSectionIDs=ids;
+    id saved=[CLDSettings.shared objectForKey:@"ut.section.order"];
+    NSMutableOrderedSet *ordered=[NSMutableOrderedSet orderedSet];
+    for(NSString *key in [saved isKindOfClass:NSArray.class]?saved:@[]){
+        if(![key isKindOfClass:NSString.class])continue;
+        NSString *title=[defaults containsObject:key]?CLDL(key):key;
+        if([_tiles containsObject:title])[ordered addObject:title];
     }
-    _tiles = ordered;
+    for(NSString *key in defaults)if([_tiles containsObject:CLDL(key)])[ordered addObject:CLDL(key)];
+    [ordered addObjectsFromArray:_tiles];_tiles=[ordered.array mutableCopy];
+    [self.stack addArrangedSubview:[self sectionLabel:CLDL(@"Разделы")]];
+    NSMutableArray *rows=[NSMutableArray array];
+    __weak typeof(self) ws=self;
+    for(NSString *section in _tiles){
+        NSArray *style=[self tileStyleFor:section];
+        CLDRowView *row=[[CLDRowView alloc] initWithSymbol:style.firstObject title:[self tileNameFor:section] subtitle:style.lastObject trailing:CLDTrailingChevron];
+        __weak CLDRowView *anchor=row;
+        row.onTap=^{[ws openSection:section from:anchor];};
+        [rows addObject:row];
+    }
+    [self.stack addArrangedSubview:[self utNavigation:rows]];
 }
 
 // Long press on any free place of the menu (not a row, not a field): the tiles start editing.
@@ -2075,12 +2165,14 @@ static AVAudioPlayer *gMeow;
     if (g.state == UIGestureRecognizerStateBegan) [_grid setEditing:YES animated:YES];
 }
 - (void)gridEditing:(BOOL)on {
-    _utDone.hidden=!on;
+    _utDone.hidden=!on;_utBell.hidden=on;
     [_utDone.superview viewWithTag:117200].hidden=on;
     if(on)[self.scroll setContentOffset:CGPointZero animated:YES];
     self.search.enabled = !on;
 }
-- (void)endGridEditing { [_grid setEditing:NO animated:YES]; }
+- (void)endGridEditing {
+    _utEditing=NO;[self gridEditing:NO];[self rebuild];
+}
 
 - (void)chooseAccentRow:(NSInteger)row {
     __weak typeof(self) ws = self; (void)ws;
@@ -2937,7 +3029,7 @@ static UIColor *CLDHexColor(NSString *h) {
         col.layoutMargins=UIEdgeInsetsMake(self.utSheetOwner?18:12,13,16,13);
         title.font=[t displayFontOfSize:22 weight:UIFontWeightBold];
         back.backgroundColor=t.accentPillBg;back.tintColor=t.accentPillFg;
-        UTAddWave(col,[t.accentBright colorWithAlphaComponent:.52]);
+
     }
     [title setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     [col addArrangedSubview:row];
@@ -3534,11 +3626,16 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     ]];
     {   // 2.1.57 (owner: «все функции Material 3 из эталона, например вкладка «Входящие»»)
         CLDRowView *im = [[CLDRowView alloc] initWithSymbol:@"tray.full" title:CLDL(@"Входящие в Material New")
-                                                   subtitle:CLDL(@"крупнее имена, время справа, кнопка «Новый чат»") trailing:CLDTrailingToggle];
+                                                   subtitle:CLDL(@"Карточки чатов, активности и системных уведомлений") trailing:CLDTrailingToggle];
         id v = [CLDSettings.shared objectForKey:@"inbox.m3"];
         im.on = !v || [v boolValue];
         im.onToggle = ^(BOOL on) { [CLDSettings.shared setBool:on forKey:@"inbox.m3"]; };
-        [self addSection:CLDL(@"Чаты") rows:@[ im, [self valueRow:@"pencil" title:@"Название входящих" value:[CLDSettings.shared objectForKey:@"ut.inboxName"]?:@"Входящие" tap:^{
+        objc_setAssociatedObject(im,&utQuickKey,@"inbox.m3",OBJC_ASSOCIATION_COPY_NONATOMIC);
+        [self addSection:CLDL(@"Чаты") rows:@[ im,
+            [self toggleRow:@"bubble.left.and.bubble.right" title:@"Скрыть кнопку «Новый чат»"
+                   subtitle:@"Выключи, чтобы показывать кнопку через 3 секунды после остановки прокрутки"
+                        key:@"inbox.hideCompose"],
+            [self valueRow:@"pencil" title:@"Название входящих" value:[CLDSettings.shared objectForKey:@"ut.inboxName"]?:@"Входящие" tap:^{
             UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Название входящих" message:@"Пустое поле вернёт исходное название" preferredStyle:UIAlertControllerStyleAlert];
             [a addTextFieldWithConfigurationHandler:^(UITextField *f){f.text=[CLDSettings.shared objectForKey:@"ut.inboxName"];}];
             [a addAction:[UIAlertAction actionWithTitle:@"Отмена" style:UIAlertActionStyleCancel handler:nil]];
@@ -3806,7 +3903,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     CLDRowView *newTabs = [self toggleRow:@"capsule" title:CLDL(@"Новые вкладки сверху") subtitle:CLDL(@"вкладки ленты на капсуле с бегущей подсветкой") key:@"topTabs.new"];
     [self addSection:CLDL(@"Оформление") rows:@[ [self groupRow:CLDL(@"Скрытие интерфейса")], takoRow, tabsRow, newTabs,
         [self groupRow:@"Кнопки ленты"],
-        [self fn:[self toggleRow:@"eye" title:@"Кнопка Прозрачности" subtitle:@"Нажми на глаз рядом с вкладками ленты, чтобы приглушить интерфейс. Повторное нажатие вернёт обычный вид." key:@"ut.eye"] key:@"ut.eye" options:@[[self utEyeLevelRow]]],
+        [self toggleRow:@"eye" title:@"Кнопка «Простой экран»" subtitle:@"Глаз скрывает интерфейс до повторного нажатия, даже при смене ролика." key:@"ut.eye"],
         [self toggleRow:@"eye.slash" title:@"Скрыть лайк" subtitle:@"На видео" key:@"ut.hideLike"],
         [self toggleRow:@"eye.slash" title:@"Скрыть комментарии" subtitle:@"На видео" key:@"ut.hideComment"],
         [self toggleRow:@"eye.slash" title:@"Скрыть избранное" subtitle:@"На видео" key:@"ut.hideCollect"],
@@ -3892,7 +3989,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
                 [CLDSettings.shared setInteger:i forKey:@"settings.radius"]; [ws rebuild];
             }];
         }],
-        [self toggleRow:@"lightbulb" title:CLDL(@"Гирлянда огоньков") subtitle:CLDL(@"на ёлке в NewYear UI") key:@"winter.garland"],
+        [self toggleRow:@"lightbulb" title:CLDL(@"Гирлянда огоньков") subtitle:CLDL(@"сколько огоньков уже продлено") key:@"winter.garland"],
         [self toggleRow:@"speedometer" title:CLDL(@"Режим производительности") subtitle:CLDL(@"отключает эффекты и переходы, сохраняя видео") key:@"perf.mode"],
         fxPress,
         [self valueRow:@"heart.fill" title:CLDL(@"Анимация лайка") value:[self nameIn:@[CLDL(@"Печенье"), CLDL(@"Летит в кнопку"), CLDL(@"Новогодний"), CLDL(@"TikTok")] at:[CLDSettings.shared integerForKey:@"like.anim"]] tap:^{
@@ -3907,7 +4004,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
             [self choiceRow:@"timer" title:@"Затухание" key:@"fun.blurDecay" labels:@[@"Плавное",@"Быстрое",@"Долгое"]]
         ]],
         [self fn:[self toggleRow:@"cube" title:CLDL(@"Анимация загрузки")
-                 subtitle:CLDL(@"Кольцо, волна или вращающаяся фигура") key:@"loader.unitytok"] key:@"loader.unitytok" options:@[
+                 subtitle:CLDL(@"Кольцо, волна или плавная смена фигур") key:@"loader.unitytok"] key:@"loader.unitytok" options:@[
             [self choiceRow:@"circle.dashed" title:@"Индикатор" key:@"loader.style" labels:@[@"Кольцо",@"Волна",@"Фигура"]],
             [self utLoaderSample]
         ]],
@@ -4005,7 +4102,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         summary.layoutMarginsRelativeArrangement=YES;
         summary.layoutMargins=UIEdgeInsetsMake(8,8,15,8);
         summary.backgroundColor=UTPanelTone(.18);summary.layer.cornerRadius=26;
-        UTAddWave(summary,[CLDTheme.shared.accentBright colorWithAlphaComponent:.6]);
+
         [self.stack addArrangedSubview:summary];
     }else [self.stack addArrangedSubview:UTAudiencePanel()];
     NSString *path = [NSBundle.mainBundle pathForResource:@"ut_changelog" ofType:@"md"];
@@ -4013,7 +4110,15 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     CLDTheme *theme = CLDTheme.shared;
     UIStackView *history = [UIStackView new];
     history.axis = UILayoutConstraintAxisVertical;
-    history.spacing = 10;
+    history.spacing = modern?6:10;
+    history.tintColor=theme.accentBright;
+    if(modern){
+        UILabel *headline=[UILabel new];
+        headline.text=@"История версий";
+        headline.font=[theme displayFontOfSize:23 weight:UIFontWeightBold];
+        headline.textColor=theme.textPrimary;
+        [self.stack addArrangedSubview:headline];
+    }
     NSArray *blocks = [[changes stringByReplacingOccurrencesOfString:@"\n## " withString:@"\n# "] componentsSeparatedByString:@"# "];
     for (NSString *block in blocks) {
         NSArray *lines = [block componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet];
@@ -4039,6 +4144,11 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
                 NSFontAttributeName:heading?[theme displayFontOfSize:17 weight:UIFontWeightBold]:body.font,
                 NSForegroundColorAttributeName:heading?theme.accentBright:theme.textPrimary}]];
         }
+        if(modern && report.length){
+            NSMutableParagraphStyle *format=[NSMutableParagraphStyle new];
+            format.lineSpacing=3;format.paragraphSpacing=5;
+            [report addAttribute:NSParagraphStyleAttributeName value:format range:NSMakeRange(0,report.length)];
+        }
         if(open)body.attributedText=report;
         body.hidden = !open;
         UIButton *header = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -4057,6 +4167,11 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
             BOOL show = weakBody.hidden;
             if(show && !weakBody.attributedText.length)weakBody.attributedText=report;
             [weakHeader setImage:[UIImage systemImageNamed:show ? @"chevron.down" : @"chevron.right"] forState:UIControlStateNormal];
+            if(modern){
+                weakHeader.backgroundColor=show?theme.accentPillBg:UIColor.clearColor;
+                weakHeader.tintColor=show?theme.accentPillFg:theme.accentBright;
+                [weakHeader setTitleColor:show?theme.accentPillFg:theme.textPrimary forState:UIControlStateNormal];
+            }
             weakHeader.accessibilityValue = show ? @"Раскрыто" : @"Свернуто";
             [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled()?0:0.2 animations:^{
                 weakBody.hidden = !show;
@@ -4072,13 +4187,21 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         card.layer.cornerCurve = kCACornerCurveContinuous;
         card.backgroundColor = [theme.surface colorWithAlphaComponent:.88];
         if(modern){
-            card.backgroundColor=UTPanelTone(open?.18:.105);
-            card.layer.cornerRadius=26;card.spacing=14;
-            card.layoutMargins=UIEdgeInsetsMake(9,16,18,16);
-            header.backgroundColor=UTPanelTone(.23);
-            header.layer.cornerRadius=19;
-            header.contentEdgeInsets=UIEdgeInsetsMake(6,12,6,12);
-            header.titleLabel.font=[theme displayFontOfSize:16 weight:UIFontWeightBold];
+            card.backgroundColor=UTPanelTone(open?.20:.09);
+            card.layer.cornerRadius=open?28:20;card.spacing=14;
+            card.layoutMargins=UIEdgeInsetsMake(7,12,open?18:7,12);
+            header.backgroundColor=open?theme.accentPillBg:UIColor.clearColor;
+            header.tintColor=open?theme.accentPillFg:theme.accentBright;
+            [header setTitleColor:open?theme.accentPillFg:theme.textPrimary forState:UIControlStateNormal];
+            header.layer.cornerRadius=22;header.layer.cornerCurve=kCACornerCurveContinuous;
+            header.contentEdgeInsets=UIEdgeInsetsMake(10,14,10,14);
+            header.titleLabel.font=[theme displayFontOfSize:open?18:16 weight:UIFontWeightBold];
+            header.semanticContentAttribute=UISemanticContentAttributeForceRightToLeft;
+            header.contentHorizontalAlignment=UIControlContentHorizontalAlignmentFill;
+            header.imageView.contentMode=UIViewContentModeScaleAspectFit;
+            [header.imageView setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+            header.titleLabel.textAlignment=NSTextAlignmentLeft;
+            [header setTitle:[name stringByReplacingOccurrencesOfString:@"UnityTok " withString:open?@"Сейчас   ·   ":@"Версия  "] forState:UIControlStateNormal];
             if(open)UTAddWave(card,[theme.accentBright colorWithAlphaComponent:.58]);
         }
         [history addArrangedSubview:card];
@@ -4424,10 +4547,10 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     }
     if(history.count>60)[history removeObjectsInRange:NSMakeRange(60,history.count-60)];
     [d setObject:history forKey:@"ut.mail"];
-    _utBell.selectedSegmentTintColor=CLDTheme.shared.accentPillBg;
-    _utBell.tintColor=CLDTheme.shared.accentPillFg;
+    _utBell.backgroundColor=CLDTheme.shared.surface2;
+    _utBell.tintColor=CLDTheme.shared.accentBright;
     UIView *dot=[_utBell viewWithTag:881];
-    if(!dot){dot=[[UIView alloc]initWithFrame:CGRectMake(25,3,9,9)];dot.tag=881;dot.layer.cornerRadius=5;dot.userInteractionEnabled=NO;[_utBell addSubview:dot];}
+    if(!dot){dot=[[UIView alloc]initWithFrame:CGRectMake(28,6,9,9)];dot.tag=881;dot.layer.cornerRadius=5;dot.userInteractionEnabled=NO;[_utBell addSubview:dot];}
     dot.backgroundColor=CLDTheme.shared.accentBright;dot.hidden=![d boolForKey:@"ut.unread"];
 }
 - (void)utInbox {
@@ -4493,6 +4616,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     [a configureWithTransparentBackground];
     BOOL light = t.nothingLight;
     _utHomeTitle.textColor=t.textPrimary;
+    self.view.tintColor=t.accentBright;
     UIView *editButton=[_utDone.superview viewWithTag:117200];
     editButton.tintColor=t.accentBright;editButton.backgroundColor=t.surface2;
     _utDone.tintColor=t.accentBright;

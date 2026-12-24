@@ -26,6 +26,7 @@
             }];
             [self setThumbImage:thumb forState:pressed.boolValue?UIControlStateHighlighted:UIControlStateNormal];
         }
+        self.tintColor=ink;
         _activeRail=[CALayer layer];_inactiveRail=[CALayer layer];_stop=[CALayer layer];
         for(CALayer *part in @[_activeRail,_inactiveRail,_stop])[self.layer insertSublayer:part atIndex:0];
         _stop.zPosition=1;
@@ -57,7 +58,8 @@
 @end
 UISlider *UTSettingsSlider(void){
     if(CLDTheme.shared.design==CLDDesignTikTok)return [[UTExpressiveSlider alloc]initWithFrame:CGRectZero];
-    UISlider *s=[UISlider new];s.minimumTrackTintColor=CLDTheme.shared.accentBright;return s;
+    UISlider *s=[UISlider new];s.tintColor=s.minimumTrackTintColor=CLDTheme.shared.accentBright;
+    s.maximumTrackTintColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.24];return s;
 }
 
 // ---- block target/action (controls keep their blocks alive) ----

@@ -1,5 +1,21 @@
 #import <UIKit/UIKit.h>
 #import "CLDLogger.h"
+#import "UTRateMath.h"
+extern NSString *UTSpeedItemID(void);
+static _Atomic(int) utExtended;
+static _Atomic(int) utHoldStep;
+static __weak id utPanelEngine;
+static NSString *utPanelID;
+static CFTimeInterval utPanelUntil;
+static double utPanelTarget;
+static void UTClearPanel(void){
+    utPanelUntil=0;utPanelTarget=0;utPanelEngine=nil;utPanelID=nil;
+}
+static BOOL UTPanelCurrent(id engine){
+    if(!NSThread.isMainThread || !engine || engine!=utPanelEngine || CACurrentMediaTime()>utPanelUntil)return NO;
+    return !utPanelID.length || [utPanelID isEqual:UTSpeedItemID()];
+}
+
 #import <AVFoundation/AVFoundation.h>
 extern id UTCurrentFeedPlayer(void);
 #import <objc/message.h>
@@ -30,7 +46,11 @@ static id UTTargetEngine(void) {
         id engine=UTVisibleEngine(scene.keyWindow);
         if(engine)return engine;
     }
-    return utRateEngine ?: CLDPlayingEngine();
+    id current=UTCurrentFeedPlayer();
+    id runtime=CLDSafeKV(current,@"playerController");
+    id engine=CLDSafeKV(current,@"engine") ?: CLDSafeKV(runtime,@"engine");
+    if([engine isKindOfClass:NSClassFromString(@"TTVideoEngine")])return engine;
+    return utRateEngine ?: CLDPlayingEngine() ?: current;
 }
 // These players have different setter ABIs. Check the encoding before each dispatch.
 static BOOL UTWriteRate(id player, NSString *name, double rate) {
@@ -44,16 +64,59 @@ static BOOL UTWriteRate(id player, NSString *name, double rate) {
     else return NO;
     return YES;
 }
+// Both the options read at player creation and the live backend expose
+// the extended-speed switch in TikTok 48.2.0.
+%hook TTVideoEngineOptions
+- (BOOL)enablePlaySpeedExtend {
+    if(utExtended)return YES;
+    return %orig;
+}
+%end
+%hook TTKMainOwnPlayer
+- (void)setSpeed:(float)rate {
+    double desired=rate;
+    if(utExtended && fabs(rate-2.)<.001){
+        if(utActive || utLocked)desired=2.+.5*utHoldStep;
+        else if(NSThread.isMainThread && utPanelRate>2.)desired=utPanelRate;
+        else if(NSThread.isMainThread && UTPanelCurrent(utPanelEngine) && self==CLDSafeKV(utPanelEngine,@"player"))
+            desired=utPanelTarget;
+    }
+    %orig((float)UTResolveRate(rate,desired));
+}
+- (BOOL)enablePlaySpeedExtend {
+    if(utExtended)return YES;
+    return %orig;
+}
+%end
+static BOOL utApplyingRate;
 static BOOL UTApplyEngine(id engine,double rate) {
     if(!NSThread.isMainThread || !isfinite(rate) || rate<.5 || rate>5.)return NO;
-    static BOOL applying;
-    if(applying)return NO;
-    applying=YES;
+    if(utApplyingRate)return NO;
+    utApplyingRate=YES;
     BOOL ok=NO;
     @try {
-        if([engine isKindOfClass:NSClassFromString(@"TTVideoEngine")])
-            return UTWriteRate(engine,@"setPlaybackSpeed:",rate);
         id current=UTCurrentFeedPlayer();
+        if([current isKindOfClass:NSClassFromString(@"TTKMediaVideoPlayerController")]){
+            ok=UTWriteRate(current,@"setPlaybackRate:",rate);
+        }else if([current isKindOfClass:NSClassFromString(@"TTKMediaPlayerRuntime")] ||
+                 [current isKindOfClass:NSClassFromString(@"TTKMediaPlayerController")]){
+            ok=UTWriteRate(current,@"setPlaybackSpeed:",rate);
+        }
+        if([engine isKindOfClass:NSClassFromString(@"TTVideoEngine")]){
+            id backend=CLDSafeKV(engine,@"player");
+            BOOL native=[backend isKindOfClass:NSClassFromString(@"TTKMainOwnPlayer")];
+            SEL extend=NSSelectorFromString(@"setEnablePlaySpeedExtend:");
+            if(native && rate>2 && [backend respondsToSelector:extend])
+                ((void(*)(id,SEL,BOOL))objc_msgSend)(backend,extend,YES);
+            ok=UTWriteRate(engine,@"setPlaybackSpeed:",rate) || ok;
+            if(native){
+                ok=UTWriteRate(backend,@"setPlaybackSpeed:",rate) || ok;
+                UTWriteRate(backend,@"setSpeed:",rate);
+            }else if([backend isKindOfClass:NSClassFromString(@"TTVideoEnginePlayer")]){
+                ok=UTWriteRate(backend,@"setPlaybackSpeed:",rate) || ok;
+            }
+            return ok;
+        }
         if([current isKindOfClass:NSClassFromString(@"AWEVideoPlayerController")])
             current=CLDSafeKV(current,@"player") ?: current;
         if([current isKindOfClass:NSClassFromString(@"IESOwnPlayerWrapper")]){
@@ -68,7 +131,7 @@ static BOOL UTApplyEngine(id engine,double rate) {
         }else if([current isKindOfClass:NSClassFromString(@"AWEVideoPlayerController")])
             ok=UTWriteRate(current,@"setPlaybackRate:",rate);
     } @catch(__unused NSException *e){ok=NO;
-    } @finally {applying=NO;}
+    } @finally {utApplyingRate=NO;}
     return ok;
 }
 BOOL UTHoldingSpeed(void) { return utActive != 0; }
@@ -77,10 +140,21 @@ static double UTRate(void) {
 }
 static void UTUnlock(void);
 double UTBoost(double rate) {
-    if (fabs(rate-2.) >= .001) return rate;
-    if (NSThread.isMainThread && utPanelRate>2.) return utPanelRate;
-    if(NSThread.isMainThread && (utActive || utLocked)) return UTRate();
-    return rate;
+    if(NSThread.isMainThread && utPanelRate>2.)return UTResolveRate(rate,utPanelRate);
+    return UTResolveRate(rate,(utActive || utLocked)?2.+.5*utHoldStep:0);
+}
+%hook TTKMediaSpeedControlService
+- (double)adjustedPlaybackRateForRate:(double)rate config:(id)config {
+    double native=%orig;
+    if(!utExtended || native<=0 || rate<2 || rate>5)return native;
+    double desired=UTBoost(rate);
+    if(desired>2 && native>=1.99 && native<desired)return desired;
+    return native;
+}
+%end
+static double UTReadSpeed(id engine){
+    NSNumber *speed=CLDSafeKV(engine,@"playbackSpeed") ?: CLDSafeKV(engine,@"playbackRate");
+    return speed.doubleValue;
 }
 static double utBefore=1;
 static __weak id utInitial;
@@ -92,7 +166,8 @@ void UTEndSpeed(void) {
     NSUInteger token=++utGeneration;
     dispatch_async(dispatch_get_main_queue(),^{
         if(token!=utGeneration || utActive || utLocked || finished!=UTTargetEngine())return;
-        if([CLDSafeKV(finished,@"playbackSpeed") doubleValue]>1.99)UTApplyEngine(finished,utBefore);
+        double actual=UTReadSpeed(finished);
+        if(actual>1.99 || (utBefore!=1 && fabs(actual-1)<.01))UTApplyEngine(finished,utBefore);
     });
 }
 static void UTUnlock(void) {
@@ -102,7 +177,16 @@ static void UTUnlock(void) {
 }
 static void UTCheckRate(NSUInteger token,id engine, double last, CFTimeInterval previous, int sample);
 void UTAfterNativeRate(id engine,double rate){
-    if(!NSThread.isMainThread || fabs(rate-2.)>.001 || !(utActive || utLocked) || UTRate()<=2)return;
+    if(!NSThread.isMainThread || utApplyingRate || fabs(rate-2.)>.001)return;
+    if(!utActive && !utLocked && UTPanelCurrent(engine) && utPanelTarget>2 && !utPanelRate){
+        NSUInteger scheduled=utGeneration;
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(scheduled==utGeneration && UTPanelCurrent(engine) && engine==UTTargetEngine() && UTReadSpeed(engine)<2.01)
+                UTApplyEngine(engine,utPanelTarget);
+        });
+        return;
+    }
+    if(!(utActive || utLocked) || UTRate()<=2)return;
     if(engine!=(utLocked?utLockedEngine:utRateEngine))return;
     NSUInteger token=utGeneration;
     dispatch_async(dispatch_get_main_queue(),^{
@@ -131,8 +215,10 @@ static void UTStartSpeed(id owner) {
     if (![CLDSettings.shared boolForKey:@"speed.boost"]) return;
     if(utLocked && (!utLockedEngine || utLockedEngine!=UTTargetEngine()))UTUnlock();
     if(utActive || utLocked)return;
+    UTClearPanel();
+    utHoldStep=(int)lround((UTRate()-2)*2);
     utInitial=UTTargetEngine();
-    double previous=[CLDSafeKV(utInitial,@"playbackSpeed") doubleValue];
+    double previous=UTReadSpeed(utInitial);
     utBefore=previous>=.5 && previous<=5?previous:1;
     utOwner=owner;
     utActive=1;
@@ -161,10 +247,7 @@ static void UTCheckRate(NSUInteger token,id engine, double last, CFTimeInterval 
     double target=UTRate();
     if(sample==2 || sample==5)CLDLog(@"UnityTok speed: target %.1fx, measured %.2fx, locked %d",target,measured,(int)utLocked);
     if(measured>.15 && measured<target-.38 && sample<6){
-        id backend=CLDSafeKV(engine,@"player");
-        if(sample>=2 && [backend isKindOfClass:NSClassFromString(@"TTVideoEnginePlayer")])
-            UTWriteRate(backend,@"setPlaybackSpeed:",target);
-        else UTApplyEngine(engine,target);
+        UTApplyEngine(engine,target);
     }
     if(sample>=7)return;
     __weak id ref=engine;
@@ -183,7 +266,7 @@ static void UTRefreshHold(NSUInteger token) {
             if(first && engine!=first && engine!=utRateEngine)return;
             if(delay.integerValue==850 && !utLocked)UTCheckRate(token,engine,0,0,0);
             if(delay.integerValue<=480 && (!utLocked || utLockedEngine==engine) &&
-               fabs([CLDSafeKV(engine,@"playbackSpeed") doubleValue]-UTRate())>.01)UTApplyEngine(engine,UTRate());
+               (delay.integerValue==45 || fabs(UTReadSpeed(engine)-UTRate())>.01))UTApplyEngine(engine,UTRate());
             for(UIWindowScene *scene in UIApplication.sharedApplication.connectedScenes){
                 if(![scene isKindOfClass:UIWindowScene.class]||scene.activationState!=UISceneActivationStateForegroundActive)continue;
                 UIWindow *w=scene.keyWindow;
@@ -233,7 +316,7 @@ static void UTRefreshHold(NSUInteger token) {
     %orig;
 }
 - (void)resetLockState { if(utLocked)UTUnlock(); %orig; }
-- (void)updateWithModel:(id)model { if(utHoldModel && model!=utHoldModel && (utActive || utLocked)){UTUnlock();++utGeneration;}
+- (void)updateWithModel:(id)model { if(utHoldModel && model!=utHoldModel && (utActive || utLocked)){UTUnlock();++utGeneration;UTClearPanel();}
     utHoldModel=model; %orig; }
 %end
 
@@ -269,6 +352,34 @@ static void UTPress(id gesture,id owner) {
 // override the requested rate only for this synchronous button action.
 #import "CLDTheme.h"
 #import <objc/runtime.h>
+// Reconcile delayed 2x callbacks from the native share sheet only for
+// this video, and drop outstanding work on a new selection or hold.
+static void UTPanelConfirm(id engine,double rate){
+    if(!engine || !utExtended)return;
+    utPanelEngine=engine;utPanelID=[UTSpeedItemID() copy];utPanelTarget=rate;
+    utPanelUntil=CACurrentMediaTime()+1.65;
+    NSUInteger generation=utGeneration;
+    __weak id target=engine;
+    __block double start=0;
+    __block CFTimeInterval stamp=0;
+    for(NSNumber *delay in @[@80,@320,@740,@1350]){
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,delay.integerValue*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            id visible=target;
+            if(generation!=utGeneration || !UTPanelCurrent(visible) || !utExtended ||
+               utActive || utLocked || UTTargetEngine()!=visible || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive)return;
+            double reported=UTReadSpeed(visible);
+            id backend=CLDSafeKV(visible,@"player");
+            double actual=[CLDSafeKV(backend,@"currentRate") doubleValue];
+            CFTimeInterval now=CACurrentMediaTime();
+            double position=[CLDSafeKV(visible,@"currentPlaybackTime") doubleValue];
+            double measured=stamp && now>stamp?(position-start)/(now-stamp):0;
+            start=position;stamp=now;
+            BOOL capped=rate>2 && measured>1.75 && measured<2.22;
+            if(fabs(reported-rate)>.01 || (actual>0 && fabs(actual-rate)>.1) || capped)UTApplyEngine(visible,rate);
+            if(delay.integerValue==1350)CLDLog(@"UnityTok menu speed target %.1fx, engine %.2fx, backend %.2fx, measured %.2fx",rate,reported,actual,measured);
+        });
+    }
+}
 static char utRowKey,utBaseKey;
 static void UTLayoutSpeeds(UIView *cell) {
     if (!NSThread.isMainThread || !cell.window || CGRectIsEmpty(cell.bounds)) return;
@@ -307,7 +418,7 @@ static void UTLayoutSpeeds(UIView *cell) {
                 [option addAction:[UIAction actionWithHandler:^(UIAction *action){
                     UIView *host=weak;
                     if(!host.window)return;
-                    UTUnlock();++utGeneration;
+                    UTUnlock();++utGeneration;UTClearPanel();
                     NSArray *buttons=CLDSafeKV(host,@"speedButtons");
                     NSInteger index=MIN(3,(NSInteger)(rate*2)-1);
                     id engine=UTTargetEngine();
@@ -318,6 +429,7 @@ static void UTLayoutSpeeds(UIView *cell) {
                             [buttons[index] sendActionsForControlEvents:UIControlEventTouchUpInside];
                         UTApplyEngine(engine,rate);
                     } @finally { utPanelRate=0; }
+                    UTPanelConfirm(engine,rate);
                     UIStackView *panel=objc_getAssociatedObject(host,&utRowKey);
                     for(UIStackView *r in panel.arrangedSubviews)for(UIButton *btn in r.arrangedSubviews){
                         btn.selected=btn==action.sender;
@@ -360,9 +472,11 @@ static void UTLayoutSpeeds(UIView *cell) {
 BOOL CLDModDisabled(void);
 %ctor {
     if (CLDModDisabled()) return;
+    utExtended=[CLDSettings.shared boolForKey:@"speed.boost"];
     %init;
-    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){UTUnlock();}];
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillResignActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){UTClearPanel();UTUnlock();}];
     [NSNotificationCenter.defaultCenter addObserverForName:CLDSettingsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){
-        if(![CLDSettings.shared boolForKey:@"speed.boost"])UTUnlock();
+        utExtended=[CLDSettings.shared boolForKey:@"speed.boost"];
+        if(!utExtended){UTClearPanel();UTUnlock();}
     }];
 }

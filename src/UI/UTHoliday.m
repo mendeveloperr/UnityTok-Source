@@ -17,6 +17,8 @@ static void UTBulb(CALayer *tree, CGPoint p, CGFloat size, BOOL lit, NSInteger i
     light.position = p;
     light.cornerRadius = size/2;
     UIColor *ink = lit ? [CLDTheme colorFromHex:(uint32_t[]){0xFFD16D,0xFF766B,0x95FFD6,0xFAEEC8}[index%4]] : UIColor.systemGrayColor;
+    if(CLDTheme.shared.design==CLDDesignTikTok)
+        ink=lit?CLDTheme.shared.accentBright:[CLDTheme.shared.textMuted colorWithAlphaComponent:.45];
     light.backgroundColor = ink.CGColor;
     [tree addSublayer:light];
     if (!lit) return;
@@ -24,7 +26,7 @@ static void UTBulb(CALayer *tree, CGPoint p, CGFloat size, BOOL lit, NSInteger i
     light.shadowRadius = size;
     light.shadowOffset = CGSizeZero;
     light.shadowOpacity = .95;
-    if (UIAccessibilityIsReduceMotionEnabled()) return;
+    if (UIAccessibilityIsReduceMotionEnabled() || CLDPerfMode()) return;
     CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
     pulse.fromValue = @0.48;
     pulse.toValue = @1;
@@ -232,6 +234,28 @@ UIView *UTGarlandPanel(void) {
         [label.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor constant:-12],
         [label.centerYAnchor constraintEqualToAnchor:panel.centerYAnchor]
     ]];
+    BOOL expressive=theme.design==CLDDesignTikTok;
+    UIProgressView *meter=nil;
+    if(expressive){
+        panel.layer.cornerRadius=30;panel.layer.borderWidth=0;
+        panel.backgroundColor=theme.surface2;
+        UIView *disk=[[UIView alloc]initWithFrame:CGRectMake(12,10,88,88)];
+        disk.backgroundColor=[theme.accentBright colorWithAlphaComponent:.13];disk.layer.cornerRadius=44;
+        [panel insertSubview:disk belowSubview:tree];
+        tree.frame=CGRectMake(19,17,74,74);
+        tree.tintColor=[theme.accentBright colorWithAlphaComponent:.48];
+        label.font=[theme displayFontOfSize:16 weight:UIFontWeightBold];
+        label.adjustsFontSizeToFitWidth=YES;label.minimumScaleFactor=.78;
+        label.transform=CGAffineTransformMakeTranslation(0,-8);
+        meter=[[UIProgressView alloc]initWithProgressViewStyle:UIProgressViewStyleDefault];
+        meter.trackTintColor=[theme.accentBright colorWithAlphaComponent:.16];
+        meter.progressTintColor=theme.accentBright;
+        meter.translatesAutoresizingMaskIntoConstraints=NO;[panel addSubview:meter];
+        meter.transform=CGAffineTransformMakeScale(1,2.4);
+        [NSLayoutConstraint activateConstraints:@[[meter.leadingAnchor constraintEqualToAnchor:label.leadingAnchor],
+            [meter.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor constant:-20],
+            [meter.bottomAnchor constraintEqualToAnchor:panel.bottomAnchor constant:-22]]];
+    }
     void (^render)(NSArray *) = ^(NSArray *entries) {
         UTDecorateTree(tree.layer,entries,YES);
         NSInteger total = 0, lit = 0;
@@ -240,6 +264,7 @@ UIView *UTGarlandPanel(void) {
             total++;
             if (!entry.isGrey && (entry.status == CLDStreakDialogStatusActiveToday || entry.status == CLDStreakDialogStatusConfirmedExtended)) lit++;
         }
+        meter.progress=total?(float)lit/total:0;
         label.text = total ? [NSString stringWithFormat:@"Гирлянда огоньков\nГорит %ld из %ld",(long)lit,(long)total] : @"Гирлянда огоньков\nНет данных об огоньках";
     };
     render(CLDStreak.shared.currentEntries);

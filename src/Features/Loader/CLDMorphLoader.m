@@ -3,11 +3,13 @@
 
 #import "UnityTokMotion.h"
 #import "CLDSettings.h"
+#import "CLDTheme.h"
+#import "UTIndicatorMath.h"
 
 @interface CLDMorphLoader () <UnityTokMotionTarget>
 @end
 @implementation CLDMorphLoader {
-    NSArray<CAShapeLayer *> *_faces;
+    CAShapeLayer *_track;
     CAShapeLayer *_orbit;
     BOOL _active;
     NSInteger _style;
@@ -19,20 +21,14 @@
         self.hidden = YES;
         self.accessibilityLabel = @"Загрузка";
         self.isAccessibilityElement = YES;
-        _orbit = [CAShapeLayer layer];
-        _orbit.fillColor = UIColor.clearColor.CGColor;
-        _orbit.lineWidth = 1.5;
-        _orbit.lineCap = kCALineCapRound;
-        _orbit.strokeEnd = 0.14;
-        _orbit.name=@"cld.UnityTok.orbit";
-        [self.layer addSublayer:_orbit];
-        NSMutableArray *layers = [NSMutableArray arrayWithCapacity:3];
-        for (NSInteger i = 0; i < 3; i++) {
-            CAShapeLayer *face = [CAShapeLayer layer];
-            [self.layer addSublayer:face];
-            [layers addObject:face];
+        _track=[CAShapeLayer layer];
+        _orbit=[CAShapeLayer layer];
+        for(CAShapeLayer *layer in @[_track,_orbit]){
+            layer.lineCap=kCALineCapRound;
+            layer.lineJoin=kCALineJoinRound;
+            layer.fillColor=UIColor.clearColor.CGColor;
+            [self.layer addSublayer:layer];
         }
-        _faces = layers;
         for (NSString *event in @[CLDSettingsDidChangeNotification,UIApplicationDidBecomeActiveNotification,UIApplicationWillResignActiveNotification]) {
             [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(utLoaderState:) name:event object:nil];
         }
@@ -45,82 +41,73 @@
     [super layoutSubviews];
     CGFloat size = MIN(CGRectGetWidth(self.bounds), CGRectGetHeight(self.bounds));
     if (size <= 0) return;
-    CGFloat scale = size * 0.56 / 215;
-    CGPoint origin = CGPointMake(CGRectGetMidX(self.bounds) - 191 * scale / 2, CGRectGetMidY(self.bounds) - 215 * scale / 2);
-    const CGPoint points[][10] = {
-        {{0,51},{87,0},{87,37},{51,63},{95,93},{140,63},{104,37},{104,0},{191,51},{95,106}},
-        {{0,51},{95,106},{95,215},{10,166},{35,151},{78,176},{78,115},{34,90},{34,137},{0,156}},
-        {{95,106},{191,51},{191,156},{158,137},{158,90},{113,115},{113,176},{157,151},{181,166},{95,215}},
-    };
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    for (NSUInteger i = 0; i < _faces.count; i++) {
-        UIBezierPath *path = [UIBezierPath bezierPath];
-        for (NSUInteger j = 0; j < 10; j++) {
-            CGPoint point = CGPointMake(origin.x + points[i][j].x * scale, origin.y + points[i][j].y * scale);
-            if (j == 0) [path moveToPoint:point]; else [path addLineToPoint:point];
-        }
-        [path closePath];
-        _faces[i].path = path.CGPath;
-    }
-    _orbit.bounds = (CGRect){CGPointZero,self.bounds.size};
-    _orbit.position = CGPointMake(CGRectGetMidX(self.bounds),CGRectGetMidY(self.bounds));
-    _orbit.lineWidth = MIN(2.5,MAX(1.25,size*.065));
-    CGPoint center = CGPointMake(CGRectGetMidX(_orbit.bounds), CGRectGetMidY(_orbit.bounds));
-    UIBezierPath *path=[UIBezierPath bezierPath];
-    for(int i=0;i<2;i++){
-        [path addArcWithCenter:center radius:size*.44 startAngle:-M_PI_2 endAngle:M_PI*1.5 clockwise:YES];
-    }
     _style=[CLDSettings.shared integerForKey:@"loader.style"];
     if(_style<0 || _style>2)_style=0;
-    for(CAShapeLayer *face in _faces)face.hidden=_style==1;
-    _orbit.transform=CATransform3DIdentity;
-    _orbit.lineJoin=kCALineJoinRound;
-    if(_style==2){
-        path=[UIBezierPath bezierPath];
-        for(int i=0;i<180;i++){
-            CGFloat a=i*M_PI/90, radius=size*(.408+.046*cos(7*a));
-            CGPoint p=CGPointMake(center.x+radius*cos(a),center.y+radius*sin(a));
-            if(i)[path addLineToPoint:p];else [path moveToPoint:p];
-        }
-        [path closePath];
+    for(CAShapeLayer *layer in @[_track,_orbit]){
+        layer.transform=CATransform3DIdentity;
+        layer.frame=self.bounds;
+        layer.lineWidth=MAX(1.5,size*(_style==1?.067:.093));
+        layer.strokeStart=0;layer.strokeEnd=1;
     }
-    _orbit.path=path.CGPath;
+    _track.hidden=_style==2;
+    if(_style==0){
+        CGRect ring=CGRectInset(_orbit.bounds,size*.087,size*.087);
+        _track.path=_orbit.path=[UIBezierPath bezierPathWithOvalInRect:ring].CGPath;
+    }
+    [self refreshColor];
     [self unityTokFrame:CACurrentMediaTime()];
     [CATransaction commit];
-    [self refreshColor];
 }
-
 - (void)refreshColor {
-    UIColor *ink = [UIColor.labelColor resolvedColorWithTraitCollection:self.traitCollection];
-    _orbit.strokeColor = [ink colorWithAlphaComponent:0.9].CGColor;
-    for (NSUInteger i = 0; i < _faces.count; i++) {
-        _faces[i].fillColor = [ink colorWithAlphaComponent:1 - i * 0.18].CGColor;
-    }
+    UIColor *ink=CLDTheme.shared.accentBright ?: UIColor.labelColor;
+    ink=[ink resolvedColorWithTraitCollection:self.traitCollection];
+    _track.strokeColor=[ink colorWithAlphaComponent:.23].CGColor;
+    _orbit.strokeColor=(_style==2?UIColor.clearColor:ink).CGColor;
+    _orbit.fillColor=(_style==2?ink:UIColor.clearColor).CGColor;
 }
-
 - (void)unityTokFrame:(CFTimeInterval)time {
-    CGFloat phase=fmod(time,1.15)/1.15;
+    CGFloat size=MIN(_orbit.bounds.size.width,_orbit.bounds.size.height);
+    if(size<2)return;
+    CGPoint mid=CGPointMake(CGRectGetMidX(_orbit.bounds),CGRectGetMidY(_orbit.bounds));
     if(_style==1){
-        CGFloat size=MIN(self.bounds.size.width,self.bounds.size.height);
-        UIBezierPath *wave=[UIBezierPath bezierPath];
+        // Travelling wave, separated rounded track and terminal stop.
+        CGFloat width=_orbit.bounds.size.width-_orbit.lineWidth;
+        CGFloat end=.51-.24*cos(2*M_PI*time/2.6);
+        CGFloat left=mid.x-width*.5;
+        UIBezierPath *path=[UIBezierPath bezierPath];
         for(int j=0;j<=64;j++){
-            CGFloat x=j/64.;
-            CGPoint p=CGPointMake(CGRectGetMidX(_orbit.bounds)+size*.89*(x-.5),CGRectGetMidY(_orbit.bounds)+size*.16*sin(2*M_PI*(2*x-phase))*sin(M_PI*x));
-            if(j)[wave addLineToPoint:p];else [wave moveToPoint:p];
+            CGFloat x=end*j/64;
+            CGPoint point=CGPointMake(left+width*x,mid.y+size*.064*sin(2*M_PI*(3.25*x-time)));
+            if(j)[path addLineToPoint:point];else [path moveToPoint:point];
         }
-        _orbit.path=wave.CGPath;_orbit.strokeStart=0;_orbit.strokeEnd=1;
-        return;
-    }
-    if(_style==2){
-        _orbit.strokeStart=0;_orbit.strokeEnd=1;
-        _orbit.transform=CATransform3DMakeRotation(phase*2*M_PI,0,0,1);
+        UIBezierPath *track=[UIBezierPath bezierPath];
+        [track moveToPoint:CGPointMake(left+width*end+_orbit.lineWidth*1.6,mid.y)];
+        [track addLineToPoint:CGPointMake(left+width,mid.y)];
+        [path moveToPoint:CGPointMake(left+width-.01,mid.y)];
+        [path addLineToPoint:CGPointMake(left+width,mid.y)];
+        _track.path=track.CGPath;_orbit.path=path.CGPath;
+    }else if(_style==2){
+        double step=time/1.30, f=step-floor(step);
+        int shape=(int)fmod(floor(step),7.);
+        CGFloat blend=(1-cos(M_PI*f))*.5;
+        UIBezierPath *path=[UIBezierPath bezierPath];
+        for(int j=0;j<144;j++){
+            CGFloat a=2*M_PI*j/144, r=.45*size*((1-blend)*UTShapeRadius(shape,a)+blend*UTShapeRadius((shape+1)%7,a));
+            CGPoint p=CGPointMake(mid.x+r*sin(a),mid.y-r*cos(a));
+            if(j)[path addLineToPoint:p];else [path moveToPoint:p];
+        }
+        [path closePath];
+        _orbit.path=path.CGPath;
+        _orbit.transform=CATransform3DMakeRotation(2*M_PI*fmod(time,6.8)/6.8,0,0,1);
     }else{
-    _orbit.strokeStart=phase*.5;
-    _orbit.strokeEnd=phase*.5+.15+.04*sin(phase*2*M_PI);
+        CGFloat phase=2*M_PI*fmod(time,1.8)/1.8;
+        CGFloat length=.395-.295*cos(phase);
+        _orbit.strokeEnd=length;
+        _track.strokeStart=length+.055;_track.strokeEnd=.945;
+        _track.transform=_orbit.transform=CATransform3DMakeRotation(phase-M_PI_2,0,0,1);
     }
-    for (NSUInteger i=0;i<_faces.count;i++)
-        _faces[i].opacity=.84+.16*cos(phase*2*M_PI-i*2*M_PI/3);
 }
 - (void)utLoaderState:(NSNotification *)note {
     [self setNeedsLayout];

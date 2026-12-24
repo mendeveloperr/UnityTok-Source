@@ -122,16 +122,7 @@ static int CLDURLIsAvatar(UIImageView *iv) {
     return [path containsString:@"-avt-"] || [path containsString:@"/avatar"];
 }
 
-static BOOL UTProfileCircle(UIView *v){
-    if(![CLDSettings.shared boolForKey:@"ut.profile"])return NO;
-    for(UIView *p=v;p;p=p.superview){
-        if([p isKindOfClass:NSClassFromString(@"TTKProfileHeaderView")])return YES;
-        if([p isKindOfClass:UICollectionViewCell.class])break;
-    }
-    return NO;
-}
 static void CLDSetBorder(UIView *v, BOOL on) {
-    if(on && UTProfileCircle(v))on=NO;
     CAShapeLayer *line = objc_getAssociatedObject(v, kBorderKey);
     if (on && (v.bounds.size.width > 220 || v.bounds.size.height > 220)) on = NO;   // stray layout pass
     if (!on || !gBorder) { [line removeFromSuperlayer]; objc_setAssociatedObject(v, kBorderKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC); return; }
@@ -157,7 +148,7 @@ static void CLDSetBorder(UIView *v, BOOL on) {
 }
 
 static void CLDSetMask(UIView *v, BOOL on) {
-    if(on && UTProfileCircle(v))on=NO;
+    if(on && [v.layer.mask.name isEqual:@"ut.portrait.cover"])return;
     CAShapeLayer *mask = objc_getAssociatedObject(v, kMaskKey);
     if (!on) {
         if (!mask) return;
@@ -278,7 +269,11 @@ static void CLDFreeBadgeUp(UIView *badge) {
             CGFloat radius = up.layer.cornerRadius;
             up.clipsToBounds = NO; up.layer.masksToBounds = NO;
             for (UIView *sv in up.subviews)
-                if ([sv isKindOfClass:UIImageView.class] && sv != badge) { sv.layer.cornerRadius = radius > 0 ? radius : sv.bounds.size.width / 2; sv.layer.masksToBounds = YES; }
+                if ([sv isKindOfClass:UIImageView.class] && sv != badge) {
+                    if(objc_getAssociatedObject(sv,kMaskKey)){sv.layer.masksToBounds=NO;continue;}
+                    sv.layer.cornerRadius = radius > 0 ? radius : sv.bounds.size.width / 2;
+                    sv.layer.masksToBounds = YES;
+                }
         }
         if (up.bounds.size.width > 120) break;   // past the avatar block
     }
@@ -1748,6 +1743,61 @@ static void CLDShapeAvatar(UIView *host, UIView *inner, id uid) {
     gShapeUID = uid;
     CLDShapeAvatarEx(host, inner, NO);
     gShapeUID = nil;
+}
+
+// System inbox icons often have no user object. Reuse the same mask,
+// rotation and restore path as avatars without decorating badges or whole rows.
+void UTShapeInboxIcon(UIView *v){
+    if(!v || v.hidden)return;
+    CGSize s=v.bounds.size;
+    if(s.width<14 || s.width>90 || fabs(s.width-s.height)>3)return;
+    if([NSStringFromClass(v.class) containsString:@"MultipleAvatar"])return;
+    if(v.layer.mask && !objc_getAssociatedObject(v,kMaskKey))return;
+    if(![v isKindOfClass:UIImageView.class] && CLDHasBadgeIn(v,3)){
+        CLDSetMask(v,NO);CLDSetUnclip(v,CLDActive());return;
+    }
+    BOOL enabled=CLDActive();
+    CLDSetMask(v,enabled);
+    UIView *child=v;
+    for(int depth=0;depth<3;depth++){
+        UIView *wrapper=child.superview;
+        if(!wrapper || fabs(wrapper.bounds.size.width-s.width)>1.5 || fabs(wrapper.bounds.size.height-s.height)>1.5)break;
+        if(wrapper.layer.mask && !objc_getAssociatedObject(wrapper,kMaskKey))break;
+        if(CLDHasOtherContent(wrapper,child) || CLDHasBadgeIn(wrapper,3)){
+            CLDSetMask(wrapper,NO);CLDSetUnclip(wrapper,enabled);
+        }else CLDSetMask(wrapper,enabled);
+        child=wrapper;
+    }
+}
+
+void UTShapeNativePortrait(UIImageView *image,UIView *side){
+    if(image.bounds.size.width<36 || ![image isDescendantOfView:side])return;
+    if(fabs(image.bounds.size.width-image.bounds.size.height)>6)return;
+    BOOL enabled=CLDActive();
+    CLDSetMask(image,enabled);
+    CLDSetBorder(image,enabled);
+    if(image==side)return;
+    for(UIView *up=image.superview;up;up=up.superview){
+        if(up.bounds.size.width>image.bounds.size.width+16)break;
+        if(objc_getAssociatedObject(up,kClipKey) || (enabled && up.layer.cornerRadius>up.bounds.size.width*.25 && up.layer.masksToBounds))
+            CLDSetUnclip(up,enabled);
+        if(up==side)break;
+    }
+}
+
+// A copied portrait has no TikTok image-loader layout callbacks.
+void UTShapePortrait(UIImageView *v) {
+    BOOL enabled=CLDActive();
+    if(enabled && !objc_getAssociatedObject(v,kMaskKey)){
+        v.layer.cornerRadius=MIN(v.bounds.size.width,v.bounds.size.height)*.5;
+        v.clipsToBounds=YES;
+    }
+    CLDSetMask(v,enabled);
+    CLDSetBorder(v,enabled);
+    if(!enabled){
+        v.layer.cornerRadius=MIN(v.bounds.size.width,v.bounds.size.height)*.5;
+        v.clipsToBounds=YES;
+    }
 }
 
 static void CLDRelayout(UIView *v) {

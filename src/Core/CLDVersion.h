@@ -1,7 +1,7 @@
 // UnityTok — modified version. Original code © 2025-2026 its original authors.
 // Display version for the menu and log. The package uses a hyphen before beta.
-#define CLD_VERSION @"1.1.9 beta 7"
-#define CLD_BUILD 217
+#define CLD_VERSION @"1.1.9"
+#define CLD_BUILD 221
 
 // Update display name (shown in the patcher and the mod's menu footer).
 #define CLD_UPDATE_NAME @"UnityTok"
