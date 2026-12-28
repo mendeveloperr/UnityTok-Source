@@ -19,7 +19,7 @@ if len(der) != 91 or der[-65] != 4 or bytes.fromhex("06082a8648ce3d030107") not 
     sys.exit("Expected a P-256 release key")
 Path("Features/Guard/UTReleaseKey.inc").write_text("static const uint8_t kCLDPub[65] = {" + ", ".join(hex(b) for b in der[-65:]) + "};\n")'
 make clean >/dev/null 2>&1 || true
-make FINALPACKAGE=1 "$@" 2>&1 | tail -25
+make FINALPACKAGE=1 "$@" 2>&1 | awk '/error:/{context=3} context>0{print; context--} {last[NR%25]=$0} END{for(i=NR>25?NR-24:1;i<=NR;i++) print last[i%25]}'
 
 bash "$SRC/../tools/sign-build.sh"
 

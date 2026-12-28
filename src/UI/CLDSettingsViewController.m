@@ -43,6 +43,7 @@ NSString *CLDLockBioName(void);
 extern void UTShowHoliday(UIViewController *,BOOL,BOOL);
 extern UIView *UTGarlandPanel(void);
 extern void UTDecorateTree(CALayer *,NSArray *,BOOL);
+#import "UTAssetNames.h"
 #import "CLDPreviewAvatar.h"
 #import <AVFoundation/AVFoundation.h>
 #import <PhotosUI/PhotosUI.h>
@@ -5683,7 +5684,6 @@ void CLDLockCreateCode(void (^done)(NSString *code));
 }
 
 #pragma mark - Свой шрифт
-#import "UTAssetNames.h"
 
 // Keep the previous font until the replacement has been copied successfully.
 - (NSURL *)utStoreTextFont:(NSURL *)source name:(NSString *)name {
