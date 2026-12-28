@@ -1,6 +1,6 @@
 // UnityTok — modified version. Original code © 2025-2026 its original authors.
 //
-// Material New inbox, native rows and composition action.
+// Material Expressive inbox, native rows and composition action.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "CLDSettings.h"
@@ -9,6 +9,7 @@
 #import "CLDLoc.h"
 
 static BOOL CLDInboxM3On(void) {
+    if(CLDTheme.shared.design==CLDDesignNothing)return YES;
     id v = [CLDSettings.shared objectForKey:@"inbox.m3"];
     return !v || [v boolValue];
 }
@@ -188,10 +189,12 @@ static void CLDPlaceFAB(UIViewController *vc,UIScrollView *list) {
         objc_setAssociatedObject(vc, kFabKey, fab, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     fab.target = native;
-    BOOL modern=t.design==CLDDesignTikTok;
+    BOOL modern=t.design==CLDDesignExpressive;
     UIColor *fill=modern?t.accentPillBg:t.surface2;
     UIColor *ink=modern?t.accentPillFg:t.textPrimary;
-    fab.layer.cornerRadius=modern?24:18;
+    BOOL mono=t.design==CLDDesignNothing;
+    if(mono){fill=t.textPrimary;ink=t.bg;}
+    fab.layer.cornerRadius=modern?24:mono?27:18;
     fab.layer.shadowOpacity=modern?.22:.14;
     fab.titleLabel.font=[t displayFontOfSize:15 weight:UIFontWeightBold];
     [fab setImage:[UIImage systemImageNamed:modern?@"bubble.left.and.bubble.right.fill":@"square.and.pencil"
@@ -263,7 +266,8 @@ static void UTStyleInboxCell(UIView *row,BOOL home){
     if(!content)return;
     [utInboxCells addObject:row];
     UIView *bg=objc_getAssociatedObject(row,&utBackgroundKey);
-    BOOL modern=CLDInboxM3On() && CLDTheme.shared.design==CLDDesignTikTok;
+    BOOL mono=CLDTheme.shared.design==CLDDesignNothing;
+    BOOL modern=CLDInboxM3On() && (mono || CLDTheme.shared.design==CLDDesignExpressive);
     if(modern && content.bounds.size.width>180 && content.bounds.size.height>=40 &&
        ![NSStringFromClass(row.class) containsString:@"Empty"]){
         if(!bg){
@@ -273,8 +277,8 @@ static void UTStyleInboxCell(UIView *row,BOOL home){
         }
         if(bg.superview!=content)[content insertSubview:bg atIndex:0];
         bg.hidden=NO;bg.frame=CGRectInset(content.bounds,8,2);
-        bg.layer.cornerRadius=MIN(22,CGRectGetHeight(bg.bounds)*.4);
-        bg.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.115];
+        bg.layer.cornerRadius=MIN(mono?15:22,CGRectGetHeight(bg.bounds)*.4);
+        bg.backgroundColor=mono?CLDTheme.shared.surface:[CLDTheme.shared.accentBright colorWithAlphaComponent:.115];
     }else bg.hidden=YES;
     // Keep trailing thumbnails, badges, message actions and switches out of the avatar mask.
     if(![row isKindOfClass:NSClassFromString(@"AWEIMInboxChatCollectionViewCell")] ||
@@ -402,7 +406,7 @@ static void UTStyleInboxCell(UIView *row,BOOL home){
                             objc_setAssociatedObject(label,&last,label.text,OBJC_ASSOCIATION_COPY_NONATOMIC);
                         }
                     }
-                    if(CLDInboxM3On() && CLDTheme.shared.design==CLDDesignTikTok && ([name containsString:@"SearchBar"] || [name containsString:@"SearchInput"]) && node.bounds.size.height<=64){
+                    if(CLDInboxM3On() && CLDTheme.shared.design==CLDDesignExpressive && ([name containsString:@"SearchBar"] || [name containsString:@"SearchInput"]) && node.bounds.size.height<=64){
                         node.layer.cornerRadius=node.bounds.size.height*.5;
                         node.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.14];
                     }

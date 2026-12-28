@@ -65,7 +65,7 @@ UnityTok_FILES = Features/UT119Stickers.m Tweak.x Features/UnityTokRuntime.x Fea
                   Features/Video/CLDSponsorAudio.m \
                   Features/Video/CLDSponsorSpeech.m \
                   UI/CLDFlagsEditor.m \
-                  Features/Inbox/CLDChatLook.x Features/Inbox/CLDChatFolders.x \
+                  Features/Inbox/CLDChatLook.x Features/Inbox/CLDChatLockMenu.x \
                   Features/Video/CLDAmbient.x \
                   Features/Video/CLDAntiHDR.x \
                   Features/Video/CLDEngineAudioTap.x \

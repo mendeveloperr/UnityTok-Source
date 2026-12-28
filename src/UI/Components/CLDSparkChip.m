@@ -111,7 +111,7 @@ static UIBezierPath *UTMaterialOutline(NSInteger kind, CGRect rect) {
     [super layoutSubviews];
     CLDDesign d = CLDTheme.shared.design;
     UIBezierPath *shape = [UIBezierPath bezierPathWithOvalInRect:CGRectInset(self.bounds, 2, 2)];
-    if (d == CLDDesignMaterial) {
+    if (d == CLDDesignWinter) {
         // 2.1.8 (owner: «в меню мода иконки разделов обрезаются, формы Material 3 обрезаются»): the shapes keep 1.5 pt
         // off the chip's edge (a parent's clip no longer shaves the lobes), the deep four-lobe one is shallower, and the
         // glyph below fits inside the shape's inner circle.
@@ -123,8 +123,8 @@ static UIBezierPath *UTMaterialOutline(NSInteger kind, CGRect rect) {
     }
     _mask.path = shape.CGPath;
     _ring.frame = self.bounds;
-    _ring.path = d == CLDDesignMaterial ? nil : [UIBezierPath bezierPathWithOvalInRect:CGRectInset(self.bounds, 2.6, 2.6)].CGPath;
-    CGFloat g = self.bounds.size.width * (d == CLDDesignNothing ? 0.44 : d == CLDDesignMaterial ? 0.42 : 0.5);
+    _ring.path = d == CLDDesignWinter ? nil : [UIBezierPath bezierPathWithOvalInRect:CGRectInset(self.bounds, 2.6, 2.6)].CGPath;
+    CGFloat g = self.bounds.size.width * (d == CLDDesignNothing ? 0.44 : d == CLDDesignWinter ? 0.42 : 0.5);
     _glyph.frame = CGRectMake((self.bounds.size.width - g) / 2, (self.bounds.size.height - g) / 2, g, g);
 }
 @end

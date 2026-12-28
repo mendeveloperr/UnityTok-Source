@@ -9,16 +9,32 @@ static NSInteger CLDScrollMode(void) {
 }
 
 static char utOriginalAlpha,kDotsKey, kNativeTransformKey, kAnimatedPages;
+static void CLDRestorePageAlpha(UIView *cell) {
+    NSNumber *alpha=objc_getAssociatedObject(cell,&utOriginalAlpha);
+    if(!alpha)return;
+    cell.layer.opacity=alpha.floatValue;
+    objc_setAssociatedObject(cell,&utOriginalAlpha,nil,OBJC_ASSOCIATION_ASSIGN);
+}
 static void CLDFlat(UIView *cell) {
     NSValue *transform = objc_getAssociatedObject(cell, &kNativeTransformKey);
     if (!transform) return;
-    NSNumber *alpha=objc_getAssociatedObject(cell,&utOriginalAlpha);
-    if(alpha)cell.layer.opacity=alpha.floatValue;
-    objc_setAssociatedObject(cell,&utOriginalAlpha,nil,OBJC_ASSOCIATION_ASSIGN);
+    CLDRestorePageAlpha(cell);
     cell.layer.transform = transform.CATransform3DValue;
     objc_setAssociatedObject(cell, &kNativeTransformKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     CAShapeLayer *dots = objc_getAssociatedObject(cell, &kDotsKey);
     [dots removeFromSuperlayer];
+}
+
+// A display link can change owners before the previous pager settles.
+static void CLDResetPages(UIScrollView *pager) {
+    NSHashTable *active=objc_getAssociatedObject(pager,&kAnimatedPages);
+    if(!active.count)return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    @try {
+        for(UIView *cell in active.allObjects)CLDFlat(cell);
+        [active removeAllObjects];
+    } @finally { [CATransaction commit]; }
 }
 
 // The pages on screen: a table's / collection's visible cells, or a plain pager's page-tall children.
@@ -73,7 +89,7 @@ static BOOL CLDIsFeed(UIScrollView *sv) {
 // height (a transform does not move either), and a feed that has stopped is always flat.
 static void CLDScrollApply(UIScrollView *tv) {
     NSInteger mode = CLDScrollMode();
-    if (tv.bounds.size.height < 100) return;
+    if (!mode || !tv.window || tv.bounds.size.height < 100) { CLDResetPages(tv); return; }
     CALayer *shown = tv.layer.presentationLayer;
     BOOL glide = !tv.isTracking && !tv.isDecelerating && tv.layer.animationKeys.count > 0;
     BOOL moving = tv.isTracking || tv.isDecelerating || glide;
@@ -113,7 +129,8 @@ static void CLDScrollApply(UIScrollView *tv) {
             objc_setAssociatedObject(cell, &kDotsKey, dots, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         if (dots && !dots.superlayer) [cell.layer addSublayer:dots];
-        if(mode==9 && !objc_getAssociatedObject(cell,&utOriginalAlpha))
+        if(mode!=9)CLDRestorePageAlpha(cell);
+        else if(!objc_getAssociatedObject(cell,&utOriginalAlpha))
             objc_setAssociatedObject(cell,&utOriginalAlpha,@(cell.layer.opacity),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         UTScrollPaint(cell.layer, dots, mode, position);
     }
@@ -133,7 +150,8 @@ static CFTimeInterval gScrollUntil;
     if (!tv.window || (!moving && CACurrentMediaTime() > gScrollUntil)) {
         [l invalidate];
         gScrollLink = nil;
-        @try { if (tv) CLDScrollApply(tv); } @catch (__unused NSException *e) {}
+        gScrollTV=nil;
+        @try { if (tv) CLDResetPages(tv); } @catch (__unused NSException *e) {}
         return;
     }
     @try { CLDScrollApply(tv); } @catch (__unused NSException *e) {}
@@ -141,6 +159,7 @@ static CFTimeInterval gScrollUntil;
 @end
 static void CLDScrollKick(UIScrollView *tv) {
     if (CLDScrollMode() == 0) return;
+    if(gScrollTV && gScrollTV!=tv)CLDResetPages(gScrollTV);
     gScrollTV = tv;
     gScrollUntil = CACurrentMediaTime() + 0.7;
     if (gScrollLink) return;

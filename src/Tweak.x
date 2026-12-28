@@ -49,10 +49,10 @@ BOOL CLDModDisabled(void);
             @"feature.profileBanner" : @YES,
             @"feature.fillVideo"  : @YES,
             @"loader.unitytok"     : @YES,
-            @"comments.translateAll": @YES, @"profile.quickSwitch": @YES,
+            @"comments.translateAll": @YES,
             @"feature.accentTint" : @YES,
             @"feature.seekWave"   : @YES,   // 0.84: the custom seek bar can be switched off
-            @"design.style"       : @0,   // 0.85: 0 Material 3, 2 Nothing UI
+            @"design.style"       : @3,   // Material Expressive
             @"feature.mood"       : @NO,
             @"feature.adaptiveUI" : @NO,
             @"mood.vibe"          : @0,

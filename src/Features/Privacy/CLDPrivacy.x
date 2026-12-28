@@ -6,8 +6,8 @@
 //    CLLocationManager reports «denied», never starts updates, has no location; installed apps — canOpenURL: says NO
 //    for every scheme but the web / phone / mail / App Store / TikTok's own (sharing to another app by its button
 //    may then be missing from TikTok's share panel — that is exactly the list TikTok would otherwise read).
-//  • «Пароль на TikTok» (privacy.lock): a password asked at every launch and when TikTok comes back after 30 s or
-//    more in the background. Forgotten — the code word set with it resets the lock (or reinstalling the mod).
+//  • «Пароль на TikTok» (privacy.lock): a password asked at every launch and when TikTok comes back after more
+//    than a minute in the background. The code word set with it resets the lock.
 //    Stored as salted SHA-256 hashes only.
 //  • «Чаты под паролем» (privacy.lockedChats, @handles): opening such a chat asks the same password first.
 #import <UIKit/UIKit.h>
@@ -18,6 +18,8 @@
 #import <objc/message.h>
 #import <AVFoundation/AVFoundation.h>
 #import "CLDSettings.h"
+#import "UTAccount.h"
+#import "CLDSafeKV.h"
 #import "CLDLogger.h"
 #import "CLDTheme.h"
 #import "CLDLoc.h"
@@ -73,6 +75,8 @@ static BOOL CLDSchemeAllowed(NSString *scheme) {
 %end
 
 #pragma mark - passwords
+
+static NSMutableSet<NSString *> *gChatsOpened;   // cleared on password removal and after the background grace period
 
 static NSString *CLDHash(NSString *text) {
     if (!text.length) return nil;
@@ -133,8 +137,12 @@ void CLDLockSet(NSString *password, NSString *codeWord) {
     if (!password.length) {
         [d removeObjectForKey:@"cld.lock.pass"];
         [d removeObjectForKey:@"cld.lock.word"];
-        [CLDSettings.shared setBool:NO forKey:@"privacy.lock"];
+        // Settings observers may call CLDLockIsSet immediately. Delete the old mirror first.
         CLDLockMirrorSave();
+        [gChatsOpened removeAllObjects];
+        [CLDSettings.shared setQuietObject:nil forKey:@"privacy.lockAliases"];
+        [CLDSettings.shared setObject:@[] forKey:@"privacy.lockedChats"];
+        [CLDSettings.shared setBool:NO forKey:@"privacy.lock"];
         return;
     }
     [d setObject:CLDHash(password) forKey:@"cld.lock.pass"];
@@ -158,7 +166,7 @@ static BOOL CLDCheckWord(NSString *w) {
 
 #pragma mark - nothing plays while locked
 
-// While the lock is up (or about to be, at launch / after 30 s away), TikTok's videos do not start and what played is
+// While the lock is up (or about to be, at launch / after the grace period), TikTok's videos do not start and what played is
 // paused; they go on once the password is right.
 static BOOL gMediaHeld = NO;
 static NSHashTable *gHeldEngines;
@@ -627,82 +635,124 @@ static CFAbsoluteTime gLeftAt = 0;
 // away (in the background, not just behind a shade or Control Center) for more than a minute; a chat opened with the
 // password stays open until then, however often TikTok builds its screen anew.
 static const CFTimeInterval kLockGrace = 60;
-static NSMutableSet<NSString *> *gChatsOpened;   // handles of chats opened with the password since TikTok was last away
+static NSHashTable<UIViewController *> *gVisibleChats;
 
 // 2.1.45 (owner: «сделай, что пароль для чата задаётся по зажатию, как и добавление в папку; в меню мода убери это»)
 static NSArray<NSString *> *CLDLockedHandles(void) {
     id list = [CLDSettings.shared objectForKey:@"privacy.lockedChats"];
     return [list isKindOfClass:NSArray.class] ? list : @[];
 }
-BOOL CLDChatIsLocked(NSString *handle) { return handle.length && [CLDLockedHandles() containsObject:handle.lowercaseString]; }
-
-#pragma mark - chats under the password
-
-static NSString *CLDPeerHandleOfChatVC(UIViewController *vc) {
-    NSArray *paths = @[@"viewModel.chat.peerUser", @"chatModel.peerUser", @"conversation.peerUser", @"viewModel.conversationModel.peerUser",
-                       @"chat.peerUser", @"viewModel.peerUser"];
-    for (NSString *p in paths) {
-        id u = nil;
-        @try { u = [vc valueForKeyPath:p]; } @catch (__unused NSException *e) { u = nil; }
-        if (!u) continue;
-        for (NSString *k in @[@"uniqueID", @"customID", @"uniqueId"]) {
-            id h = nil;
-            @try { if ([u respondsToSelector:NSSelectorFromString(k)]) h = [u valueForKey:k]; } @catch (__unused NSException *e) {}
-            if ([h isKindOfClass:NSString.class] && [h length]) return [(NSString *)h lowercaseString];
-        }
+// Retain the last known handle for screens which do not yet have a peer ID.
+static NSString *UTChatLockKey(NSString *handle, NSString *peer) {
+    NSString *h = handle.lowercaseString;
+    if (peer.longLongValue > 0) return [@"uid:" stringByAppendingString:peer];
+    if (!h.length) return nil;
+    NSDictionary *aliases = [CLDSettings.shared objectForKey:@"privacy.lockAliases"];
+    return [aliases isKindOfClass:NSDictionary.class] ? ([aliases allKeysForObject:h].firstObject ?: h) : h;
+}
+static void UTRememberLockName(NSString *key, NSString *name) {
+    if (![key hasPrefix:@"uid:"]) return;
+    NSMutableDictionary *aliases = [[CLDSettings.shared objectForKey:@"privacy.lockAliases"] mutableCopy] ?: [NSMutableDictionary dictionary];
+    if (name.length) aliases[key] = name.lowercaseString;
+    else [aliases removeObjectForKey:key];
+    [CLDSettings.shared setQuietObject:aliases forKey:@"privacy.lockAliases"];
+}
+BOOL CLDChatIsLocked(NSString *handle, NSString *peer) {
+    NSString *key = UTChatLockKey(handle, peer);
+    if (!key.length || !CLDLockIsSet()) return NO;
+    NSArray *keys = CLDLockedHandles();
+    if ([keys containsObject:key]) {
+        if (handle.length) UTRememberLockName(key, handle);
+        return YES;
     }
-    return nil;
+    if (!handle.length || ![keys containsObject:handle.lowercaseString]) return NO;
+    // Upgrade a legacy lock only when the old handle and the immutable ID are known together.
+    if (peer.longLongValue > 0) {
+        NSMutableArray *updated = [keys mutableCopy];
+        [updated removeObject:handle.lowercaseString];
+        [updated addObject:key];
+        [CLDSettings.shared setQuietObject:updated forKey:@"privacy.lockedChats"];
+        UTRememberLockName(key,handle);
+    }
+    return YES;
+}
+static NSString *UTChatSession(NSString *key) {
+    return [NSString stringWithFormat:@"%@/%@",UTAccount.shared.currentUID ?: @"",key];
+}
+static NSString *CLDPeerHandleOfChatVC(UIViewController *vc, NSString **peer) {
+    NSString *handle = nil;
+    for (NSString *path in @[@"viewModel.chat", @"chatModel", @"conversation", @"viewModel.conversationModel", @"chat", @"viewModel"]) {
+        id model = nil;
+        @try { model = [vc valueForKeyPath:path]; } @catch (__unused NSException *e) { continue; }
+        id user = CLDSafeKV(model,@"peerUser");
+        NSString *uid = [UTAccount.shared uidFromUser:user];
+        if (!uid.longLongValue) uid = [CLDSafeKV(model,@"peerID") description];
+        if (!*peer && uid.longLongValue > 0) *peer = uid;
+        for (NSString *k in @[@"uniqueID",@"customID",@"uniqueId",@"uniqueIDForShow"]) {
+            id h = CLDSafeKV(user,k);
+            if (!handle && [h isKindOfClass:NSString.class] && [h length]) handle = [h lowercaseString];
+        }
+        if (*peer && handle) break;
+    }
+    return handle;
+}
+
+// Track the chat itself, including when a tab, custom container or modal owns its navigation stack.
+// A controller can live across many background cycles. Only gChatsOpened carries authorization.
+static void CLDCheckVisibleChats(BOOL appUnlocked) {
+    if (gLock || !CLDLockedHandles().count) return;
+    for (UIViewController *vc in gVisibleChats.allObjects) {
+        if (!vc.viewIfLoaded.window) continue;
+        NSString *peer = nil;
+        NSString *h = CLDPeerHandleOfChatVC(vc,&peer);
+        if (!CLDChatIsLocked(h,peer)) continue;
+        NSString *session = UTChatSession(UTChatLockKey(h,peer));
+        if ([gChatsOpened containsObject:session]) continue;
+        if (appUnlocked) {
+            [gChatsOpened addObject:session];
+            continue;
+        }
+        __weak UIViewController *ws = vc;
+        UIView *cover = [[UIView alloc] initWithFrame:vc.view.bounds];
+        cover.backgroundColor = UIColor.blackColor;
+        cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [vc.view addSubview:cover];
+        UINavigationController *nav = vc.navigationController;
+        BOOL canPop = nav.viewControllers.count > 1;
+        CLDShowLock(canPop || vc.presentingViewController != nil, ^{
+            [cover removeFromSuperview];
+            if (CLDChatIsLocked(h,peer)) [gChatsOpened addObject:session];
+            CLDCheckVisibleChats(NO);
+        }, ^{
+            if (canPop) [ws.navigationController popViewControllerAnimated:NO];
+            else [ws dismissViewControllerAnimated:NO completion:nil];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                CLDCheckVisibleChats(NO);
+                [cover removeFromSuperview];
+            });
+        });
+        if (!gLock) [cover removeFromSuperview];   // no scene yet, retry when active
+        return;
+    }
+}
+
+static void CLDShowAppLock(void) {
+    CLDShowLock(NO, ^{ CLDCheckVisibleChats(YES); }, nil);
 }
 
 %group PrivacyChats
 %hook AWEIMMessageListViewController
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    @try {
-        id list = [CLDSettings.shared objectForKey:@"privacy.lockedChats"];
-        if (![list isKindOfClass:NSArray.class] || ![list count] || !CLDLockIsSet()) return;
-        NSString *h = CLDPeerHandleOfChatVC((UIViewController *)self);
-        if (!h || ![list containsObject:h]) return;
-        if (objc_getAssociatedObject(self, @selector(viewDidAppear:))) return;   // already opened with the password
-        if ([gChatsOpened containsObject:h]) return;                             // opened with it since TikTok was away
-        __weak UIViewController *ws = (UIViewController *)self;
-        UIView *cover = [[UIView alloc] initWithFrame:ws.view.bounds];
-        cover.backgroundColor = UIColor.blackColor;
-        cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        [ws.view addSubview:cover];
-        CLDShowLock(YES, ^{
-            [cover removeFromSuperview];
-            objc_setAssociatedObject(ws, @selector(viewDidAppear:), @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            if (!gChatsOpened) gChatsOpened = [NSMutableSet set];
-            [gChatsOpened addObject:h];
-        }, ^{   // cancelled: out of the chat
-            [ws.navigationController popViewControllerAnimated:YES];
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [cover removeFromSuperview]; });
-        });
-        static int n; if (n++ < 3) CLDLog(@"lock: chat with @%@ asked for the password", h);
-    } @catch (__unused NSException *e) {}
+    [gVisibleChats addObject:(UIViewController *)self];
+    CLDCheckVisibleChats(NO);
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    [gVisibleChats removeObject:(UIViewController *)self];
+    %orig;
 }
 %end
 %end
-
-// The chat stays covered if the password sheet was cancelled: back out of it.
-static void CLDLeaveLockedChats(void) {
-    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
-        if (![sc isKindOfClass:UIWindowScene.class]) continue;
-        for (UIWindow *w in ((UIWindowScene *)sc).windows) {
-            UIViewController *top = w.rootViewController;
-            while (top.presentedViewController) top = top.presentedViewController;
-            UINavigationController *nav = [top isKindOfClass:UINavigationController.class] ? (UINavigationController *)top : top.navigationController;
-            UIViewController *vis = nav.visibleViewController;
-            if ([NSStringFromClass(vis.class) containsString:@"MessageListViewController"] && !objc_getAssociatedObject(vis, @selector(viewDidAppear:))) {
-                id list = [CLDSettings.shared objectForKey:@"privacy.lockedChats"];
-                NSString *h = CLDPeerHandleOfChatVC(vis);
-                if (h && [gChatsOpened containsObject:h]) continue;
-                if (h && [list isKindOfClass:NSArray.class] && [list containsObject:h]) [nav popViewControllerAnimated:YES];
-            }
-        }
-    }
-}
 
 BOOL CLDModDisabled(void);
 %ctor {
@@ -710,6 +760,8 @@ BOOL CLDModDisabled(void);
     if (objc_getClass("CNContactStore")) %init(PrivacyContacts);
     if (objc_getClass("CLLocationManager")) %init(PrivacyLocation);
     %init(PrivacyApps);
+    gVisibleChats = [NSHashTable weakObjectsHashTable];
+    gChatsOpened = [NSMutableSet set];
     if (objc_getClass("AWEIMMessageListViewController")) %init(PrivacyChats);
     if (objc_getClass("TTVideoEngine")) %init(LockEngine);
     %init(LockAV);
@@ -721,16 +773,19 @@ BOOL CLDModDisabled(void);
     [nc addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue
                 usingBlock:^(__unused NSNotification *n) {
         BOOL away = gLeftAt > 0 && CFAbsoluteTimeGetCurrent() - gLeftAt > kLockGrace;
-        if (away) [gChatsOpened removeAllObjects];
-        if (CLDAppLockOn() && away) CLDLockHoldMedia();
+        if (away) {
+            [gChatsOpened removeAllObjects];
+            if (CLDAppLockOn()) { CLDLockHoldMedia(); CLDShowAppLock(); }
+            else CLDCheckVisibleChats(NO);
+        }
     }];
     void (^showIfDue)(NSNotification *) = ^(__unused NSNotification *n) {
         static BOOL first = YES;
         BOOL due = first || (gLeftAt > 0 && CFAbsoluteTimeGetCurrent() - gLeftAt > kLockGrace);
         gLeftAt = 0;   // a shade pulled over TikTok afterwards is not «away»
-        if (due && CLDAppLockOn()) { CLDShowLock(NO, nil, nil); if (gLock) first = NO; }
+        if (due && CLDAppLockOn()) { CLDShowAppLock(); if (gLock) first = NO; }
         else first = NO;
-        if (!gLock) CLDLeaveLockedChats();
+        if (!gLock) CLDCheckVisibleChats(NO);
     };
     [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:showIfDue];
     // As soon as TikTok's first window is on screen (before its feed starts), not only once the app is active.
@@ -738,7 +793,7 @@ BOOL CLDModDisabled(void);
         static BOOL done;
         if (done || [n.object isKindOfClass:CLDLockWindow.class]) return;
         done = YES;
-        if (CLDAppLockOn()) CLDShowLock(NO, nil, nil);
+        if (CLDAppLockOn()) CLDShowAppLock();
     }];
 }
 
@@ -749,21 +804,20 @@ void CLDLockCreateCode(void (^done)(NSString *code)) {
     CLDShowLockMode(CLDLockCreate, YES, nil, ^{ if (done) done(nil); }, ^(NSString *code) { if (done) done(code); });
 }
 
-// 2.1.45: a chat's password from its long-press menu (CLDChatFolders.x): on asks for the code (made first if there is none),
+// 2.1.45: a chat's password from its long-press menu (CLDChatLockMenu.x): on asks for the code (made first if there is none),
 // off asks for the password.
-void CLDToggleChatLock(NSString *handle) {
-    NSString *h = handle.lowercaseString;
+void CLDToggleChatLock(NSString *handle, NSString *peer) {
+    NSString *h = UTChatLockKey(handle,peer);
     if (!h.length) return;
-    NSMutableArray *list = [CLDLockedHandles() mutableCopy];
-    BOOL locked = [list containsObject:h];
+    BOOL locked = CLDChatIsLocked(handle,peer);
     void (^save)(BOOL) = ^(BOOL lock) {
         NSMutableArray *now = [CLDLockedHandles() mutableCopy];
         [now removeObject:h];
+        if (handle.length) [now removeObject:handle.lowercaseString];
         if (lock) [now addObject:h];
+        UTRememberLockName(h,lock ? handle : nil);
         [CLDSettings.shared setObject:now forKey:@"privacy.lockedChats"];
-        if (lock) { if (!gChatsOpened) gChatsOpened = [NSMutableSet set]; [gChatsOpened addObject:h]; }   // the open chat stays open
-        else [gChatsOpened removeObject:h];
-        CLDLog(@"lock: chat with @%@ %@", h, lock ? @"under the password" : @"without the password");
+        [gChatsOpened removeObject:UTChatSession(h)];
     };
     if (locked) { CLDShowLock(YES, ^{ save(NO); }, nil); return; }
     if (CLDLockIsSet()) { save(YES); return; }

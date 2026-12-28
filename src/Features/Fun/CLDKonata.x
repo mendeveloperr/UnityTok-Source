@@ -15,6 +15,7 @@
 #import "CLDRate.h"
 #import <UIKit/UIKit.h>
 #import "CLDFiles.h"
+#import "UTAssetNames.h"
 #import "CLDLoc.h"
 #import <AVFoundation/AVFoundation.h>
 #import <Photos/Photos.h>
@@ -187,8 +188,19 @@ static NSURL *CLDKonataDir(void) {
 static NSURL *CLDKonataFile(NSString *key) {
     NSString *name = [CLDSettings.shared objectForKey:key];
     if (![name isKindOfClass:NSString.class] || !name.length) return nil;
-    NSURL *u = [CLDKonataDir() URLByAppendingPathComponent:name];
-    return [NSFileManager.defaultManager fileExistsAtPath:u.path] ? u : nil;
+    if ([key isEqual:@"konata.effect"]) {
+        if (![name isEqual:@"effect.png"]) return nil;
+    } else if ([key isEqual:@"konata.tapImage"]) {
+        if (![name isEqual:@"tap.png"]) return nil;
+    } else {
+        NSArray *parts = [name componentsSeparatedByString:@"/"];
+        if (parts.count != 1 && !(parts.count == 3 && [parts[0] isEqual:@"presets"] &&
+            UTAssetMatches(parts[1], UTPresetIDPattern))) return nil;
+        if (!UTAssetMatches(name.lastPathComponent, UTPresetFilePattern) ||
+            ![name.lastPathComponent.stringByDeletingPathExtension isEqual:key.pathExtension]) return nil;
+    }
+    NSURL *u = UTAssetFile(CLDKonataDir(), name);
+    return u && [NSFileManager.defaultManager fileExistsAtPath:u.path] ? u : nil;
 }
 
 BOOL CLDKonataHasCustomSound(void) { return CLDKonataFile(@"konata.sound") != nil; }
@@ -278,7 +290,8 @@ static NSInteger gKLive;
 static NSURL *CLDKonataSoundURL(void) {
     NSURL *u = CLDKonataFile(@"konata.sound");
     if (u) return u;
-    NSURL *b = [CLDKonataDir() URLByAppendingPathComponent:@"builtin.mp3"];
+    NSURL *b = UTAssetFile(CLDKonataDir(), @"builtin.mp3");
+    if (!b) return nil;
     if (![NSFileManager.defaultManager fileExistsAtPath:b.path])
         [[NSData dataWithBytesNoCopy:(void *)konata_mp3 length:konata_mp3_len freeWhenDone:NO] writeToURL:b atomically:YES];
     return [NSFileManager.defaultManager fileExistsAtPath:b.path] ? b : nil;
@@ -1001,10 +1014,21 @@ static void CLDPresentWhenFree(UIViewController *host, UIViewController *vc, int
     });
 }
 
-static void CLDRemoveFiles(NSString *prefix) {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    for (NSString *n in [fm contentsOfDirectoryAtPath:CLDKonataDir().path error:nil] ?: @[])
-        if ([n hasPrefix:prefix]) [fm removeItemAtURL:[CLDKonataDir() URLByAppendingPathComponent:n] error:nil];
+static void CLDRemoveStandalone(NSString *key, NSString *keep) {
+    NSString *name = [CLDSettings.shared objectForKey:key];
+    if (![name isKindOfClass:NSString.class] || [name containsString:@"/"] ||
+        (keep && [name caseInsensitiveCompare:keep] == NSOrderedSame)) return;
+    UTRemoveAssetFile(CLDKonataFile(key));
+}
+
+static BOOL CLDStoreSound(NSURL *source, NSString *name) {
+    if (!UTAssetMatches(name, UTPresetFilePattern) || ![name hasPrefix:@"sound."]) return NO;
+    NSURL *destination = UTAssetFile(CLDKonataDir(), name);
+    if (!destination) return NO;
+    NSData *audio = [NSData dataWithContentsOfURL:source options:NSDataReadingMappedIfSafe error:nil];
+    if (!audio.length || ![audio writeToURL:destination atomically:YES]) return NO;
+    CLDRemoveStandalone(@"konata.sound", name);
+    return YES;
 }
 
 #pragma mark - sound: trim to 4 s, or take it from a video in Photos
@@ -1018,13 +1042,8 @@ static void CLDKonataExportSound(AVAsset *asset, CMTimeRange range, void (^done)
     ex.outputFileType = AVFileTypeAppleM4A;
     ex.timeRange = range;
     [ex exportAsynchronouslyWithCompletionHandler:^{
-        BOOL ok = ex.status == AVAssetExportSessionStatusCompleted;
-        if (ok) {
-            NSFileManager *fm = NSFileManager.defaultManager;
-            [fm createDirectoryAtURL:CLDKonataDir() withIntermediateDirectories:YES attributes:nil error:nil];
-            CLDRemoveFiles(@"sound.");
-            ok = [fm moveItemAtURL:tmp toURL:[CLDKonataDir() URLByAppendingPathComponent:@"sound.m4a"] error:nil];
-        }
+        BOOL ok = ex.status == AVAssetExportSessionStatusCompleted && CLDStoreSound(tmp, @"sound.m4a");
+        if (ex.status == AVAssetExportSessionStatusCompleted) UTRemoveAssetFile(tmp);
         if (!ok) CLDLog(@"konata: sound export failed %@", ex.error);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (ok) [CLDSettings.shared setObject:@"sound.m4a" forKey:@"konata.sound"];
@@ -1188,9 +1207,8 @@ static void CLDKonataUseSound(UIViewController *host, AVAsset *asset, void (^don
     NSTimeInterval d = probe.duration;
     if (d > 4.05) {
         // Longer: keep a copy (the picker's file goes away) and offer the trim screen.
-        NSURL *keep = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
-                       [@"konata-src." stringByAppendingString:src.pathExtension.length ? src.pathExtension : @"m4a"]]];
-        [NSFileManager.defaultManager removeItemAtURL:keep error:nil];
+        NSURL *keep = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+            URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:src.pathExtension.length ? src.pathExtension : @"m4a"]];
         if (![NSFileManager.defaultManager copyItemAtURL:src toURL:keep error:nil]) { [self finish:CLDL(@"Не удалось прочитать этот звук")]; return; }
         void (^d2)(NSString *) = self.done;
         UIViewController *host = self.host;
@@ -1199,13 +1217,9 @@ static void CLDKonataUseSound(UIViewController *host, AVAsset *asset, void (^don
         dispatch_async(dispatch_get_main_queue(), ^{ CLDKonataUseSound(host, [AVURLAsset URLAssetWithURL:keep options:nil], d2); });
         return;
     }
-    NSFileManager *fm = NSFileManager.defaultManager;
-    [fm createDirectoryAtURL:CLDKonataDir() withIntermediateDirectories:YES attributes:nil error:nil];
-    CLDRemoveFiles(@"sound.");
     NSString *ext = src.pathExtension.length ? src.pathExtension.lowercaseString : @"m4a";
     NSString *name = [@"sound." stringByAppendingString:ext];
-    NSURL *dst = [CLDKonataDir() URLByAppendingPathComponent:name];
-    if (![fm copyItemAtURL:src toURL:dst error:&err]) { [self finish:CLDL(@"Не удалось сохранить звук")]; return; }
+    if (!CLDStoreSound(src, name)) { [self finish:CLDL(@"Не удалось сохранить звук")]; return; }
     [CLDSettings.shared setObject:name forKey:@"konata.sound"];
     CLDLog(@"konata: own sound %@ (%.1f s)", name, d);
     [self finish:[NSString stringWithFormat:CLDL(@"Свой звук: %.1f с"), d]];
@@ -1354,10 +1368,9 @@ void CLDKonataPickSoundSystem(UIViewController *host, void (^done)(NSString *)) 
                 [grid dismissViewControllerAnimated:YES completion:^{ cb(img); }];
                 return;
             }
-            NSURL *dir = CLDKonataDir();
+            NSURL *dst = UTAssetFile(CLDKonataDir(), @"image.png");
             NSData *png = img ? UIImagePNGRepresentation(img) : nil;
-            BOOL ok = png.length && [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil] &&
-                [png writeToURL:[dir URLByAppendingPathComponent:@"image.png"] atomically:YES];
+            BOOL ok = dst && png.length && [png writeToURL:dst atomically:YES];
             if (ok) {
                 [CLDSettings.shared setObject:@"image.png" forKey:@"konata.image"];
                 [CLDKonataDirector.shared reloadImages];
@@ -1432,12 +1445,12 @@ static void CLDKonataPickMediaEx(UIViewController *host, BOOL videos, void (^don
     }];
 }
 void CLDKonataResetSound(void) {
-    CLDRemoveFiles(@"sound.");
+    CLDRemoveStandalone(@"konata.sound", nil);
     [CLDSettings.shared setObject:@"" forKey:@"konata.sound"];
 }
 
 void CLDKonataResetImage(void) {
-    CLDRemoveFiles(@"image.");
+    CLDRemoveStandalone(@"konata.image", nil);
     [CLDSettings.shared setObject:@"" forKey:@"konata.image"];
     [CLDKonataDirector.shared reloadImages];
 }
@@ -1582,7 +1595,14 @@ static const NSUInteger kPresetMax = 12;
 static NSArray<NSDictionary *> *CLDKonataPresets(void) {
     id v = [CLDSettings.shared objectForKey:kPresetsKey];
     NSMutableArray *out = [NSMutableArray array];
-    if ([v isKindOfClass:NSArray.class]) for (id e in (NSArray *)v) if ([e isKindOfClass:NSDictionary.class] && [e[@"id"] isKindOfClass:NSString.class]) [out addObject:e];
+    if (![v isKindOfClass:NSArray.class]) return out;
+    NSMutableSet *ids = [NSMutableSet set];
+    for (NSDictionary *preset in v) {
+        if (!UTValidPreset(preset) || [ids containsObject:preset[@"id"]]) continue;
+        [ids addObject:preset[@"id"]];
+        [out addObject:preset];
+        if (out.count == kPresetMax) break;
+    }
     return out;
 }
 static NSString *CLDKonataCopyIn(NSString *key, NSString *dirRel, NSString *base) {
@@ -1590,9 +1610,8 @@ static NSString *CLDKonataCopyIn(NSString *key, NSString *dirRel, NSString *base
     if (!src) return @"";
     NSString *ext = src.pathExtension.length ? src.pathExtension : @"bin";
     NSString *rel = [NSString stringWithFormat:@"%@/%@.%@", dirRel, base, ext];
-    NSURL *dst = [CLDKonataDir() URLByAppendingPathComponent:rel];
-    [NSFileManager.defaultManager removeItemAtURL:dst error:nil];
-    return [NSFileManager.defaultManager copyItemAtURL:src toURL:dst error:nil] ? rel : @"";
+    NSURL *dst = UTAssetFile(CLDKonataDir(), rel);
+    return dst && [NSFileManager.defaultManager copyItemAtURL:src toURL:dst error:nil] ? rel : @"";
 }
 static BOOL CLDKonataPresetActive(NSDictionary *p) {
     id i = [CLDSettings.shared objectForKey:@"konata.image"], so = [CLDSettings.shared objectForKey:@"konata.sound"];
@@ -1621,7 +1640,7 @@ static BOOL CLDKonataPresetActive(NSDictionary *p) {
 - (void)effectPill:(UIButton *)b {
     __weak typeof(self) ws = self;
     if (b.tag == 1) {
-        CLDRemoveFiles(@"effect.");
+        CLDRemoveStandalone(@"konata.effect", nil);
         [CLDSettings.shared setObject:@"" forKey:@"konata.effect"];
         gEffect = nil; gEffectLooked = NO;
         [self showStatus:CLDL(@"Вернул сердечки")];
@@ -1635,9 +1654,9 @@ static BOOL CLDKonataPresetActive(NSDictionary *p) {
         f.opaque = NO; f.scale = 1;
         UIImage *small = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(img.size.width * k, img.size.height * k) format:f]
                           imageWithActions:^(__unused UIGraphicsImageRendererContext *c) { [img drawInRect:CGRectMake(0, 0, img.size.width * k, img.size.height * k)]; }];
-        CLDRemoveFiles(@"effect.");
+        NSURL *dst = UTAssetFile(CLDKonataDir(), @"effect.png");
         NSData *png = UIImagePNGRepresentation(small);
-        if ([png writeToURL:[CLDKonataDir() URLByAppendingPathComponent:@"effect.png"] atomically:YES]) {
+        if (dst && [png writeToURL:dst atomically:YES]) {
             [CLDSettings.shared setObject:@"effect.png" forKey:@"konata.effect"];
             gEffect = nil; gEffectLooked = NO;
             [ws showStatus:CLDL(@"Своя картинка эффекта поставлена")];
@@ -1720,9 +1739,8 @@ static BOOL CLDKonataPresetActive(NSDictionary *p) {
     [_presetStack addArrangedSubview:add];
     NSArray *ps = CLDKonataPresets();
     [ps enumerateObjectsUsingBlock:^(NSDictionary *p, NSUInteger i, __unused BOOL *stop) {
-        NSString *img = p[@"image"];
-        UIImage *pic = [img isKindOfClass:NSString.class] && img.length
-            ? [UIImage imageWithContentsOfFile:[CLDKonataDir() URLByAppendingPathComponent:img].path] : nil;
+        NSURL *img = UTAssetFile(CLDKonataDir(), p[@"image"]);
+        UIImage *pic = img ? [UIImage imageWithContentsOfFile:img.path] : nil;
         if (!pic) pic = CLDKonataBuiltinImage();
         NSString *name = [p[@"name"] isKindOfClass:NSString.class] && [p[@"name"] length] ? p[@"name"] : CLDL(@"Пресет");
         UIButton *b = [self presetTile:name image:pic symbol:@"photo" active:CLDKonataPresetActive(p) tag:(NSInteger)i];
@@ -1759,10 +1777,24 @@ static BOOL CLDKonataPresetActive(NSDictionary *p) {
         if (name.length > 20) name = [name substringToIndex:20];
         NSString *pid = [NSString stringWithFormat:@"%lld", (long long)(NSDate.date.timeIntervalSince1970 * 1000)];
         NSString *rel = [@"presets" stringByAppendingPathComponent:pid];
-        [NSFileManager.defaultManager createDirectoryAtURL:[CLDKonataDir() URLByAppendingPathComponent:rel] withIntermediateDirectories:YES attributes:nil error:nil];
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSURL *root = CLDKonataDir();
+        NSURL *presets = [root URLByAppendingPathComponent:@"presets" isDirectory:YES];
+        if (![[fm attributesOfItemAtPath:root.path error:nil].fileType isEqual:NSFileTypeDirectory] ||
+            (![fm fileExistsAtPath:presets.path] && ![fm createDirectoryAtURL:presets withIntermediateDirectories:NO attributes:nil error:nil]) ||
+            ![[fm attributesOfItemAtPath:presets.path error:nil].fileType isEqual:NSFileTypeDirectory] ||
+            ![fm createDirectoryAtURL:[presets URLByAppendingPathComponent:pid] withIntermediateDirectories:NO attributes:nil error:nil]) {
+            [ws showStatus:CLDL(@"Не удалось сохранить пресет")];
+            return;
+        }
         NSDictionary *p = @{ @"id": pid, @"name": name,
                              @"image": CLDKonataCopyIn(@"konata.image", rel, @"image"),
                              @"sound": CLDKonataCopyIn(@"konata.sound", rel, @"sound") };
+        if (![p[@"image"] length] && ![p[@"sound"] length]) {
+            rmdir([presets URLByAppendingPathComponent:pid].fileSystemRepresentation);
+            [ws showStatus:CLDL(@"Не удалось сохранить пресет")];
+            return;
+        }
         [CLDSettings.shared setObject:[CLDKonataPresets() arrayByAddingObject:p] forKey:kPresetsKey];
         [ws showStatus:[NSString stringWithFormat:CLDL(@"Сохранил пресет «%@»"), name]];
         [ws reloadPresets];
@@ -1780,7 +1812,15 @@ static BOOL CLDKonataPresetActive(NSDictionary *p) {
     [CLDSheet showConfirmFrom:self title:[NSString stringWithFormat:CLDL(@"Удалить пресет «%@»?"), p[@"name"] ?: @""] message:nil
                  confirmTitle:CLDL(@"Удалить") cancelTitle:CLDL(@"Отмена") onConfirm:^{
         BOOL wasOn = CLDKonataPresetActive(p);
-        [NSFileManager.defaultManager removeItemAtURL:[CLDKonataDir() URLByAppendingPathComponent:[@"presets" stringByAppendingPathComponent:p[@"id"]]] error:nil];
+        // Only remove this preset's own media. rmdir leaves unrelated contents intact.
+        NSURL *folder = nil;
+        for (NSString *key in @[@"image", @"sound"]) {
+            NSURL *file = UTAssetFile(CLDKonataDir(), p[key]);
+            if (!file) continue;
+            folder = file.URLByDeletingLastPathComponent;
+            UTRemoveAssetFile(file);
+        }
+        if (folder) rmdir(folder.fileSystemRepresentation);
         NSMutableArray *rest = [NSMutableArray array];
         for (NSDictionary *e in CLDKonataPresets()) if (![e[@"id"] isEqual:p[@"id"]]) [rest addObject:e];
         [CLDSettings.shared setObject:rest forKey:kPresetsKey];
@@ -2092,7 +2132,7 @@ static NSArray<NSString *> *CLDWaveHexes(void) {
 - (void)tapImagePill:(UIButton *)b {
     __weak typeof(self) ws = self;
     if (b.tag == 1) {
-        CLDRemoveFiles(@"tap.");
+        CLDRemoveStandalone(@"konata.tapImage", nil);
         [CLDSettings.shared setObject:@"" forKey:@"konata.tapImage"];
         gTapImage = nil; gTapLooked = NO;
         [self showStatus:CLDL(@"Картинка при нажатии убрана")];
@@ -2105,8 +2145,8 @@ static NSArray<NSString *> *CLDWaveHexes(void) {
         f.opaque = NO; f.scale = 1;
         UIImage *small = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(img.size.width * k, img.size.height * k) format:f]
                           imageWithActions:^(__unused UIGraphicsImageRendererContext *c) { [img drawInRect:CGRectMake(0, 0, img.size.width * k, img.size.height * k)]; }];
-        CLDRemoveFiles(@"tap.");
-        if ([UIImagePNGRepresentation(small) writeToURL:[CLDKonataDir() URLByAppendingPathComponent:@"tap.png"] atomically:YES]) {
+        NSURL *dst = UTAssetFile(CLDKonataDir(), @"tap.png");
+        if (dst && [UIImagePNGRepresentation(small) writeToURL:dst atomically:YES]) {
             [CLDSettings.shared setObject:@"tap.png" forKey:@"konata.tapImage"];
             gTapImage = nil; gTapLooked = NO;
             [ws showStatus:CLDL(@"Картинка при нажатии поставлена")];

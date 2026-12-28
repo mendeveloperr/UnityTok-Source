@@ -61,6 +61,14 @@ static void CLDLoaderLayout(UIView *host, BOOL animating) {
     // Some hosts (search results) span the whole page; the shape keeps a loader's size,
     // centred, instead of growing with them.
     CGFloat side = MIN(MIN(host.bounds.size.width, host.bounds.size.height), 44.0);
+    BOOL UTSmallLoader=NO;
+    UIView *ancestor=host;
+    for(int i=0;ancestor && i<10;i++,ancestor=ancestor.superview){
+        NSString *cls=NSStringFromClass(ancestor.class);
+        if([cls containsString:@"Reply"]||[cls containsString:@"SubComment"]||[ancestor isKindOfClass:UITableViewCell.class]||[ancestor isKindOfClass:UICollectionViewCell.class]){UTSmallLoader=YES;break;}
+        if(ancestor.bounds.size.height>0 && ancestor.bounds.size.height<=48)side=MIN(side,ancestor.bounds.size.height*.65);
+    }
+    if(UTSmallLoader)side=MIN(side,19);
     l.frame = CGRectMake((host.bounds.size.width - side) / 2.0, (host.bounds.size.height - side) / 2.0, side, side);
     CLDHideOriginal(host, YES, l);
     if (animating || [objc_getAssociatedObject(host, &kLoading) boolValue]) [l startAnimating];

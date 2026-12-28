@@ -17,7 +17,7 @@ static void UTBulb(CALayer *tree, CGPoint p, CGFloat size, BOOL lit, NSInteger i
     light.position = p;
     light.cornerRadius = size/2;
     UIColor *ink = lit ? [CLDTheme colorFromHex:(uint32_t[]){0xFFD16D,0xFF766B,0x95FFD6,0xFAEEC8}[index%4]] : UIColor.systemGrayColor;
-    if(CLDTheme.shared.design==CLDDesignTikTok)
+    if(CLDTheme.shared.design==CLDDesignExpressive)
         ink=lit?CLDTheme.shared.accentBright:[CLDTheme.shared.textMuted colorWithAlphaComponent:.45];
     light.backgroundColor = ink.CGColor;
     [tree addSublayer:light];
@@ -107,7 +107,7 @@ void UTSnowLike(UIView *view, CGPoint loc) {
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     [card addSubview:stack];
     UIImageView *tree = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:(self.surprise ? @"tree.fill" : @"shippingbox.fill") withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:90]]];
-    if (!tree.image) tree.image = [UIImage imageNamed:@"cld_icon_winter"];
+    if (!tree.image) tree.image = [UIImage systemImageNamed:@"snowflake"];
     tree.tintColor = theme.accentBright;
     tree.contentMode = UIViewContentModeScaleAspectFit;
     [tree.heightAnchor constraintEqualToConstant:94].active = YES;
@@ -208,18 +208,99 @@ void UTInstallHoliday(void) {
     check(nil);
 }
 
+// Nothing OS streak widget. A lit LED is one confirmed conversation.
+// A horizontal strip keeps every contact visible even on large accounts.
+@interface UTNothingGarland : UIView
+@property(nonatomic,strong) UIScrollView *strip;
+@property(nonatomic,strong) UILabel *count,*caption;
+@property(nonatomic,strong) UIView *matrix;
+@end
+@implementation UTNothingGarland
+- (instancetype)initWithFrame:(CGRect)frame {
+    if((self=[super initWithFrame:frame])){
+        CLDTheme *t=CLDTheme.shared;
+        self.layer.cornerRadius=19;self.clipsToBounds=YES;
+        self.backgroundColor=t.surface;self.layer.borderWidth=.75;
+        self.layer.borderColor=[t.textPrimary colorWithAlphaComponent:.15].CGColor;
+        _caption=[UILabel new];_caption.font=[UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightMedium];
+        _caption.text=@"ОГОНЬКИ";_caption.textColor=t.textMuted;
+        _count=[UILabel new];_count.font=[UIFont monospacedDigitSystemFontOfSize:26 weight:UIFontWeightSemibold];
+        _count.textColor=t.textPrimary;_count.adjustsFontSizeToFitWidth=YES;_count.minimumScaleFactor=.52;
+        _strip=[UIScrollView new];_strip.showsHorizontalScrollIndicator=NO;
+        _matrix=[UIView new];[_strip addSubview:_matrix];
+        [self addSubview:_caption];[self addSubview:_count];[self addSubview:_strip];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat split=MIN(136,self.bounds.size.width*.43);
+    _caption.frame=CGRectMake(16,23,split-18,18);
+    _count.frame=CGRectMake(16,43,split-22,39);
+    _strip.frame=CGRectMake(split,12,MAX(0,self.bounds.size.width-split-14),84);
+    _matrix.center=CGPointMake(MAX(_strip.bounds.size.width,_matrix.bounds.size.width)*.5,42);
+    _strip.contentSize=_matrix.bounds.size;
+}
+- (void)updateEntries:(NSArray *)entries {
+    CLDTheme *t=CLDTheme.shared;
+    NSMutableArray *lights=[NSMutableArray array];
+    NSUInteger lit=0;
+    for(CLDStreakContactEntry *entry in entries){
+        if(entry.isExcluded || entry.days<=0 || entry.status==CLDStreakDialogStatusExpired || entry.status==CLDStreakDialogStatusNotSelected)continue;
+        BOOL active=!entry.isGrey && (entry.status==CLDStreakDialogStatusActiveToday || entry.status==CLDStreakDialogStatusConfirmedExtended);
+        [lights addObject:@(active)];if(active)lit++;
+    }
+    _count.text=lights.count?[NSString stringWithFormat:@"%lu / %lu",(unsigned long)lit,(unsigned long)lights.count]:@"—";
+    self.isAccessibilityElement=YES;
+    self.accessibilityLabel=lights.count?[NSString stringWithFormat:@"Горит %lu из %lu огоньков",(unsigned long)lit,(unsigned long)lights.count]:@"Нет данных об огоньках";
+    for(CALayer *layer in [_matrix.layer.sublayers copy])[layer removeFromSuperlayer];
+    NSUInteger rows=lights.count>36?6:lights.count>14?4:lights.count>5?2:1;
+    CGFloat pitch=MIN(24,78.0/rows);
+    NSUInteger n=lights.count?:5;
+    _matrix.bounds=CGRectMake(0,0,ceil((CGFloat)n/rows)*pitch,84);
+    UIBezierPath *on=[UIBezierPath bezierPath],*off=[UIBezierPath bezierPath];
+    for(NSUInteger i=0;i<n;i++){
+        BOOL active=lights.count && [lights[i] boolValue];
+        CGFloat radius=pitch*.32;
+        CGFloat x=(i/rows+.5)*pitch,y=42+((i%rows+.5)-rows*.5)*pitch;
+        if(rows==1)y+=5*sin(i*M_PI_2);
+        [(active?on:off) appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(x-radius,y-radius,2*radius,2*radius)]];
+    }
+    for(UIBezierPath *path in @[off,on]){
+        CAShapeLayer *led=[CAShapeLayer layer];led.path=path.CGPath;
+        led.fillColor=path==on?t.nothingRed.CGColor:[t.textPrimary colorWithAlphaComponent:.17].CGColor;
+        [_matrix.layer addSublayer:led];
+        if(path==on && lit && !CLDPerfMode() && !UIAccessibilityIsReduceMotionEnabled()){
+            CABasicAnimation *pulse=[CABasicAnimation animationWithKeyPath:@"opacity"];
+            pulse.fromValue=@1;pulse.toValue=@.68;pulse.autoreverses=YES;pulse.duration=1.5;pulse.repeatCount=HUGE_VALF;
+            [led addAnimation:pulse forKey:@"ut.led"];
+        }
+    }
+    [self setNeedsLayout];
+}
+@end
+
 UIView *UTGarlandPanel(void) {
+    if(CLDTheme.shared.design==CLDDesignNothing){
+        UTNothingGarland *grid=[UTNothingGarland new];
+        [grid updateEntries:CLDStreak.shared.currentEntries];
+        __weak UTNothingGarland *weakGrid=grid;
+        [CLDStreak.shared reloadAllStreaksWithPagination:NO completion:^(NSArray *items,BOOL ok){
+            if(ok)dispatch_async(dispatch_get_main_queue(),^{[weakGrid updateEntries:items];});
+        }];
+        return grid;
+    }
     UIView *panel = [UIView new];
     panel.backgroundColor = CLDTheme.shared.surface;
     CLDTheme *theme=CLDTheme.shared;
     BOOL mono=theme.design==CLDDesignNothing;
-    panel.layer.cornerRadius=theme.design==CLDDesignTikTok?9:mono?14:24;
+    panel.layer.cornerRadius=theme.design==CLDDesignExpressive?9:mono?14:24;
     panel.layer.cornerCurve=kCACornerCurveContinuous;
     panel.layer.borderColor=[theme.accentBright colorWithAlphaComponent:mono?.65:.22].CGColor;
     panel.layer.borderWidth=mono?1:.5;
     panel.backgroundColor=theme.winter?theme.surface2:theme.surface;
     UIImageView *tree = [[UIImageView alloc] initWithFrame:CGRectMake(12,9,90,90)];
-    tree.image = [UIImage systemImageNamed:@"tree.fill"] ?: [UIImage imageNamed:@"cld_icon_winter"];
+    tree.image = [UIImage systemImageNamed:@"tree.fill"] ?: [UIImage systemImageNamed:@"snowflake"];
     tree.tintColor = theme.winter?[CLDTheme colorFromHex:0x449D70]:theme.accentBright;
     tree.contentMode = UIViewContentModeScaleAspectFit;
     [panel addSubview:tree];
@@ -234,7 +315,7 @@ UIView *UTGarlandPanel(void) {
         [label.trailingAnchor constraintEqualToAnchor:panel.trailingAnchor constant:-12],
         [label.centerYAnchor constraintEqualToAnchor:panel.centerYAnchor]
     ]];
-    BOOL expressive=theme.design==CLDDesignTikTok;
+    BOOL expressive=theme.design==CLDDesignExpressive;
     UIProgressView *meter=nil;
     if(expressive){
         panel.layer.cornerRadius=30;panel.layer.borderWidth=0;

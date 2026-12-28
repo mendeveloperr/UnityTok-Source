@@ -17,15 +17,16 @@
 #import <objc/message.h>
 #import "CLDSafeKV.h"
 #import "CLDSettings.h"
+#import "UTProfileTheme.h"
 #import "CLDShapes.h"
 #import "CLDTheme.h"
 #import "CLDLogger.h"
 
 BOOL CLDModDisabled(void);
 
-static BOOL CLDLookOn(void) { return ([CLDSettings.shared boolForKey:@"feature.m3Profile"] || [CLDSettings.shared boolForKey:@"ut.profile"]); }
+static BOOL CLDLookOn(void) { return (UTLegacyProfileEnabled() || UTPortraitEnabled()); }
 static NSInteger CLDAvatarSide(void) {
-    if([CLDSettings.shared boolForKey:@"ut.profile"])return 1;
+    if(UTPortraitEnabled())return 1;
     NSInteger s = [CLDSettings.shared integerForKey:@"profile.avatarSide"];
     return s >= 0 && s <= 2 ? s : 0;
 }
@@ -83,10 +84,24 @@ static NSString *UTActionLabel(UIControl *button);
 static void UTStyleLabel(UILabel *label,BOOL own);
 static UIViewController *UTNameOwner(UIView *view);
 
+extern void UTSpinProfileOutline(CALayer *ring);
 extern void UTShapePortrait(UIImageView *v);
+static BOOL UTStoryOutline(UIView *root,int depth){
+    if(!root || root.hidden || root.alpha<.02 || depth<0)return NO;
+    NSString *name=NSStringFromClass(root.class);
+    if([name containsString:@"StoryBorder"] || [name containsString:@"StoryRing"] || [name containsString:@"AvatarRing"]){
+        if(!CGRectIsEmpty(root.bounds) && !root.layer.hidden && root.layer.opacity>.02)return YES;
+    }
+    for(UIView *v in root.subviews)if(UTStoryOutline(v,depth-1))return YES;
+    return NO;
+}
 extern void UTShapeNativePortrait(UIImageView *image,UIView *side);
 @interface UTPortraitCard : UIView
 @property(nonatomic,strong) UIImageView *portrait;
+@property(nonatomic,strong) UIView *matrix;
+@property(nonatomic,strong) CAShapeLayer *utOutline;
+@property(nonatomic,strong) UIImageView *storyBadge;
+@property(nonatomic,weak) UIControl *storyButton;
 @property(nonatomic,strong) UILabel *nameLine,*handleLine,*about;
 @property(nonatomic,strong) NSArray<UIView *> *metrics;
 @property(nonatomic,strong) UIView *actions;
@@ -154,7 +169,8 @@ static UIImageView *UTPortraitImage(UIView *source){
         UIControl *control=_sources[hit.tag];
         if(!(control.allControlEvents & (UIControlEventTouchUpInside|UIControlEventPrimaryActionTriggered)))native=control;
     }
-    if(CGRectContainsPoint(_portrait.frame,point))native=_avatarSource;
+    if(_storyButton && CGRectContainsPoint(CGRectInset(_storyBadge.frame,-6,-6),point))native=_storyButton;
+    else if(CGRectContainsPoint(_portrait.frame,point))native=_avatarSource;
     else if(CGRectContainsPoint(_nameLine.frame,point))native=_identity;
     else if(CGRectContainsPoint(_about.frame,point))native=_bio;
     for(NSUInteger i=0;i<_pairs.count;i++)if(CGRectContainsPoint(_metrics[i].frame,point))native=_pairs[i][0];
@@ -176,7 +192,11 @@ static UIImageView *UTPortraitImage(UIView *source){
     UIColor *primary=theme.textPrimary,*secondary=[primary colorWithAlphaComponent:.79];
     self.backgroundColor=theme.surface;
     self.layer.cornerRadius=58*k;self.layer.cornerCurve=kCACornerCurveContinuous;
-    _portrait.frame=CGRectMake(40*k,28*k,226*k,226*k);UTShapePortrait(_portrait);
+    BOOL mono=UTNothingProfile();
+    BOOL compactOwn=mono && own && !_sources.count;
+    CGFloat ky=compactOwn?self.bounds.size.height/445:k;
+    _portrait.frame=mono?CGRectMake(746*k,35*k,215*k,215*k):CGRectMake(40*k,28*k,226*k,226*k);
+    UTShapePortrait(_portrait);
     CGFloat start=_about.text.length?35:68;
     _nameLine.frame=CGRectMake(302*k,start*k,660*k,84*k);
     _nameLine.font=[UIFont systemFontOfSize:68*k weight:UIFontWeightBold];
@@ -187,31 +207,98 @@ static UIImageView *UTPortraitImage(UIView *source){
     _about.frame=CGRectMake(302*k,166*k,660*k,88*k);
     _about.textColor=secondary;
     _about.font=[UIFont systemFontOfSize:33*k weight:UIFontWeightRegular];
+    _matrix.hidden=!mono;
+    if(mono){
+        // Left reading column and a separate portrait dial. Never cover the native links.
+        self.layer.cornerRadius=46*k;
+        self.backgroundColor=theme.bg;
+        CGFloat diameter=MIN(248*ky,254*k);
+        _portrait.frame=CGRectMake(837*k-diameter/2,140*ky-diameter/2,diameter,diameter);
+        UTShapePortrait(_portrait);
+        _nameLine.frame=CGRectMake(39*k,start*ky,664*k,74*ky);
+        _nameLine.font=[UIFont systemFontOfSize:62*k weight:UIFontWeightSemibold];
+        _handleLine.frame=CGRectMake(84*k,(start+78)*ky,628*k,46*ky);
+        _handleLine.font=[UIFont monospacedSystemFontOfSize:32*k weight:UIFontWeightMedium];
+        _handleLine.textColor=theme.textMuted;
+        _about.frame=CGRectMake(40*k,166*k,660*k,84*k);
+        if(!_matrix){
+            _matrix=[UIView new];_matrix.userInteractionEnabled=NO;[self addSubview:_matrix];
+            for(int i=0;i<9;i++){
+                CALayer *dot=[CALayer layer];dot.backgroundColor=theme.nothingRed.CGColor;
+                [_matrix.layer addSublayer:dot];
+            }
+        }
+        _matrix.frame=CGRectMake(42*k,(start+87)*ky,28*k,28*k);
+        int n=0;
+        for(CALayer *dot in _matrix.layer.sublayers){
+            dot.frame=CGRectMake((n%3)*10*k,(n/3)*10*k,7*k,7*k);
+            dot.cornerRadius=3.5*k;n++;
+        }
+    }
+    BOOL hasRing=mono && UTStoryOutline(_avatarSource,8);
+    if(hasRing){
+        if(!_utOutline){
+            _utOutline=[CAShapeLayer layer];_utOutline.fillColor=UIColor.clearColor.CGColor;
+            [self.layer insertSublayer:_utOutline below:_portrait.layer];
+        }
+        [CATransaction begin];[CATransaction setDisableActions:YES];
+        _utOutline.bounds=_portrait.bounds;_utOutline.position=_portrait.center;
+        _utOutline.strokeColor=theme.nothingRed.CGColor;_utOutline.lineWidth=2;
+        CAShapeLayer *cut=(CAShapeLayer *)_portrait.layer.mask;
+        _utOutline.path=[cut isKindOfClass:CAShapeLayer.class] && cut.path?cut.path:[UIBezierPath bezierPathWithOvalInRect:_portrait.bounds].CGPath;
+        _utOutline.transform=CATransform3DMakeScale(1.09,1.09,1);
+        UTSpinProfileOutline(_utOutline);
+        [CATransaction commit];
+    }
+    _utOutline.hidden=!hasRing;
+    if(!hasRing)[_utOutline removeAnimationForKey:@"cld.spin"];
+    if(_storyButton && !_storyBadge){
+        _storyBadge=[[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"plus.circle.fill"]];
+        _storyBadge.layer.borderWidth=2;_storyBadge.clipsToBounds=YES;[self addSubview:_storyBadge];
+    }
+    _storyBadge.hidden=!_storyButton;
+    if(_storyButton){
+        CGFloat size=MAX(22,62*k);
+        _storyBadge.frame=CGRectMake(CGRectGetMaxX(_portrait.frame)-size*.86,CGRectGetMaxY(_portrait.frame)-size*.86,size,size);
+        _storyBadge.tintColor=primary;_storyBadge.backgroundColor=theme.bg;
+        _storyBadge.layer.borderColor=theme.bg.CGColor;_storyBadge.layer.cornerRadius=size/2;
+    }
     UTStyleLabel(_nameLine,own);UTStyleLabel(_handleLine,own);
     for(int i=0;i<3;i++){
-        UIView *box=_metrics[i];box.frame=CGRectMake((42+314*i)*k,280*k,293*k,137*k);
+        UIView *box=_metrics[i];box.frame=CGRectMake((42+314*i)*k,280*ky,293*k,137*ky);
         box.layer.cornerRadius=47*k;
         box.backgroundColor=[primary colorWithAlphaComponent:.085];
         UILabel *value=box.subviews[0],*caption=box.subviews[1];
         value.textColor=primary;caption.textColor=secondary;
         value.textAlignment=caption.textAlignment=NSTextAlignmentCenter;
-        value.frame=CGRectMake(9*k,12*k,275*k,64*k);
-        caption.frame=CGRectMake(8*k,81*k,277*k,40*k);
+        value.frame=CGRectMake(9*k,12*ky,275*k,64*ky);
+        caption.frame=CGRectMake(8*k,81*ky,277*k,40*ky);
         value.font=[UIFont systemFontOfSize:52*k weight:UIFontWeightBold];
         caption.font=[UIFont systemFontOfSize:30*k weight:UIFontWeightMedium];
         value.text=[_pairs[i][1] text];caption.text=[_pairs[i][2] text];
+        if(mono){
+            box.layer.cornerRadius=34*k;
+            box.backgroundColor=i==1?primary:theme.surface;
+            value.font=[UIFont monospacedDigitSystemFontOfSize:49*k weight:UIFontWeightSemibold];
+            caption.font=[UIFont monospacedSystemFontOfSize:29*k weight:UIFontWeightRegular];
+            value.textColor=i==1?theme.bg:primary;
+            caption.textColor=i==1?[theme.bg colorWithAlphaComponent:.84]:theme.textMuted;
+        }
         UILabel *delta=box.subviews[2];delta.hidden=YES;delta.textColor=primary;
         for(UILabel *extra in UTProfileLabels(_pairs[i][0])){
             if(extra==_pairs[i][1] || ![extra.text hasPrefix:@"+"] || extra.text.length>7)continue;
             CGFloat x=CGRectGetMidX(value.frame)+value.intrinsicContentSize.width*.5+5*k;
             if(x>193*k)break;
-            delta.frame=CGRectMake(x,23*k,80*k,36*k);delta.layer.cornerRadius=18*k;
+            delta.frame=CGRectMake(x,23*ky,80*k,36*ky);delta.layer.cornerRadius=18*k;
             delta.font=[UIFont systemFontOfSize:26*k weight:UIFontWeightBold];
-            delta.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.24];
+            delta.backgroundColor=mono?theme.nothingRed:[CLDTheme.shared.accentBright colorWithAlphaComponent:.24];
+            if(mono)delta.textColor=UIColor.whiteColor;
             delta.text=extra.text;delta.hidden=NO;break;
         }
     }
     UIView *row=_actions;NSArray<UIControl *> *buttons=_sources;
+    row.hidden=compactOwn;
+    if(compactOwn)return;
     CGFloat height=MAX(44,118*k);row.frame=CGRectMake(42*k,443*k,923*k,height);
     if(row.subviews.count!=buttons.count){
         for(UIView *old in row.subviews)[old removeFromSuperview];
@@ -224,7 +311,7 @@ static UIImageView *UTPortraitImage(UIView *source){
             [row addSubview:b];
         }
     }
-    CGFloat gap=10*k,compactWidth=MAX(height,137*k);
+    CGFloat gap=(mono?17:10)*k,compactWidth=mono?height:MAX(height,137*k);
     NSMutableIndexSet *icons=[NSMutableIndexSet indexSet];
     for(NSUInteger i=1;i<buttons.count;i++){
         NSString *title=UTActionLabel(buttons[i]).lowercaseString;
@@ -241,6 +328,7 @@ static UIImageView *UTPortraitImage(UIView *source){
         CGFloat w=small?compactWidth:large;
         b.frame=CGRectMake(x,0,w,height);x+=w+gap;
         CGFloat l=i?19*k:height*.5,r=i+1==buttons.count?height*.5:19*k;
+        if(mono)l=r=MIN(w,height)*.5;
         UIBezierPath *path=[UIBezierPath bezierPath];
         [path moveToPoint:CGPointMake(l,0)];
         [path addArcWithCenter:CGPointMake(w-r,r) radius:r startAngle:-M_PI_2 endAngle:0 clockwise:YES];
@@ -252,6 +340,11 @@ static UIImageView *UTPortraitImage(UIView *source){
         mask.frame=b.bounds;mask.path=path.CGPath;
         UIColor *ink=i?primary:theme.controlOnFg;
         b.backgroundColor=i?tint:accent;
+        if(mono){
+            b.backgroundColor=i?theme.surface:theme.nothingRed;
+            ink=i?primary:UIColor.whiteColor;
+            b.titleLabel.font=[UIFont systemFontOfSize:35*k weight:UIFontWeightSemibold];
+        }
         b.tintColor=ink;[b setTitleColor:ink forState:UIControlStateNormal];
         b.enabled=original.enabled;b.alpha=b.enabled?1:.56;
         NSString *label=UTActionLabel(original);
@@ -309,18 +402,36 @@ UILabel *UTProfileMetricNumber(UILabel *caption,UIView *host) {
     NSArray *pair=UTMetricPair(caption,host);
     return pair.count==3?pair[1]:nil;
 }
+static char utOwnBusy;
+static CGFloat UTCompactHeight(CGFloat width, CGFloat available){
+    return MIN(width*474/1005,available);
+}
 static BOOL UTLayoutProfile(id comp,UIView *header,UIView *side,UIView *main){
     UTPortraitCard *card=objc_getAssociatedObject(header,&utCardKey);
     id actionComponent=CLDSafeKV(comp,@"ctaComponent");
     UIView *cta=CLDSafeKV(actionComponent,@"containerView");
     if(![cta isKindOfClass:UIView.class])cta=CLDCompView(actionComponent);
-    if(!cta || cta.hidden || ![cta isDescendantOfView:header] || cta.bounds.size.height<20)return NO;
+    if(!cta || cta.hidden || ![cta isDescendantOfView:header] || cta.bounds.size.height<20){
+        if(!UTNothingProfile() || ![UTNameOwner(header) isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")])return NO;
+        cta=nil;
+        for(UILabel *label in UTProfileLabels(header)){
+            NSString *text=label.text.lowercaseString;
+            if(![text containsString:@"изменить профиль"] && ![text containsString:@"edit profile"] && ![text containsString:@"редактировать профиль"])continue;
+            for(UIView *box=label.superview;box && box!=header;box=box.superview){
+                if(box.bounds.size.height>=28 && box.bounds.size.height<=76 && box.bounds.size.width>=header.bounds.size.width*.62 && ![box isKindOfClass:UIControl.class]){
+                    cta=box;break;
+                }
+            }
+            if(cta)break;
+        }
+        // The pencil in the navigation bar replaces the action row on personal profiles.
+    }
     NSMutableArray *items=[NSMutableArray array];
     for(UILabel *label in UTProfileLabels(main)){
         NSString *word=[label.text.lowercaseString stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if(!objc_getAssociatedObject(label,&utPairKey) && ![UTProfileCounterWords() containsObject:word])continue;
         NSArray *pair=UTMetricPair(label,main);
-        if(pair)[items addObject:pair];
+        if(pair && ![items containsObject:pair])[items addObject:pair];
     }
     if(items.count!=3 || items[0][0]==items[1][0] || items[1][0]==items[2][0] || items[0][0]==items[2][0])return NO;
     [items sortUsingComparator:^NSComparisonResult(NSArray *a,NSArray *b){
@@ -329,14 +440,14 @@ static BOOL UTLayoutProfile(id comp,UIView *header,UIView *side,UIView *main){
         CGFloat right=[y.superview convertPoint:y.center toView:main].x;
         return left<right?NSOrderedAscending:left>right?NSOrderedDescending:NSOrderedSame;
     }];
-    CGRect actions=[cta convertRect:cta.bounds toView:header];
+    CGRect actions=cta?[cta convertRect:cta.bounds toView:header]:CGRectZero;
     UIViewController *owner=UTNameOwner(header);
     BOOL own=[owner isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")];
-    CGFloat width=MIN(480,header.bounds.size.width*(own?.928:.948));
+    CGFloat width=MIN(480,header.bounds.size.width*(own?(UTNothingProfile()?.962:.928):.948));
     CGFloat h=width*471/1005+MAX(44,width*118/1005);
     if(width<240 || ![side isDescendantOfView:header])return NO;
     NSMutableArray<UIControl *> *buttons=[NSMutableArray array];
-    NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:cta];
+    NSMutableArray<UIView *> *queue=cta?[NSMutableArray arrayWithObject:cta]:nil;
     for(NSUInteger i=0;i<queue.count && i<180;i++){
         UIView *v=queue[i];if(v.hidden || v.alpha<.05)continue;
         if(v!=cta && [v isKindOfClass:UIControl.class] && v.bounds.size.height>=26 && v.bounds.size.width>=30){
@@ -344,7 +455,9 @@ static BOOL UTLayoutProfile(id comp,UIView *header,UIView *side,UIView *main){
         }
         [queue addObjectsFromArray:v.subviews];
     }
-    if(!buttons.count || buttons.count>4)return NO;
+    BOOL compactOwn=own && UTNothingProfile() && !buttons.count;
+    if(compactOwn)cta=nil;
+    if((!buttons.count && !compactOwn) || buttons.count>4)return NO;
     [buttons sortUsingComparator:^NSComparisonResult(UIView *a,UIView *b){
         CGFloat x=[a convertRect:a.bounds toView:cta].origin.x,y=[b convertRect:b.bounds toView:cta].origin.x;
         return x<y?NSOrderedAscending:x>y?NSOrderedDescending:NSOrderedSame;
@@ -354,14 +467,16 @@ static BOOL UTLayoutProfile(id comp,UIView *header,UIView *side,UIView *main){
     id nickname=CLDSafeKV(user,@"nickname"),handle=CLDSafeKV(user,@"uniqueID");
     NSString *name=[nickname isKindOfClass:NSString.class]?nickname:nil;
     NSString *username=[handle isKindOfClass:NSString.class]?handle:nil;
-    UILabel *title=nil;
+    UILabel *title=nil,*handleLabel=nil;
     for(UILabel *label in UTProfileLabels(main)){
         BOOL metric=NO;
         for(NSArray *pair in items)if([label isDescendantOfView:pair[0]])metric=YES;
-        if(metric)continue;
-        if([label.text hasPrefix:@"@"]){username=label.text;continue;}
+        if(metric || (cta && [label isDescendantOfView:cta]) || [label isDescendantOfView:side])continue;
+        if(compactOwn && CGRectGetMidY([label convertRect:label.bounds toView:header])>CGRectGetMaxY([side convertRect:side.bounds toView:header])+6)continue;
+        if([label.text hasPrefix:@"@"]){username=label.text;handleLabel=label;continue;}
         if(!title || label.font.pointSize>title.font.pointSize)title=label;
     }
+    if(main==header && !title)return NO;
     if(!name.length)name=title.text;
     if(!name.length)return NO;
     UIImage *photo=image.image;
@@ -384,24 +499,59 @@ static BOOL UTLayoutProfile(id comp,UIView *header,UIView *side,UIView *main){
     if(username.length && ![username hasPrefix:@"@"])username=[@"@" stringByAppendingString:username];
     UIView *bio=CLDCompView(CLDSafeKV(comp,@"bioComponent"));
     NSArray<UILabel *> *lines=bio && !bio.hidden && [bio isDescendantOfView:header]?UTProfileLabels(bio):nil;
-    BOOL shortBio=lines.count==1 && lines.firstObject.text.length<=56 && bio.bounds.size.height<=56;
+    BOOL shortBio=!compactOwn && lines.count==1 && lines.firstObject.text.length<=56 && bio.bounds.size.height<=56;
     CGFloat bottom=CGRectGetMaxY(actions)+5;
     if(shortBio)bottom=MAX(bottom,CGRectGetMaxY([bio convertRect:bio.bounds toView:header]));
     CGFloat y=MAX(0,bottom-h);
+    UIControl *plus=nil;
+    if(compactOwn){
+        // Fit the same Nothing card above the native bio and below the toolbar.
+        CGRect face=[side convertRect:side.bounds toView:header];
+        CGRect area=CGRectUnion(face,[title convertRect:title.bounds toView:header]);
+        for(NSArray *pair in items){
+            UIView *box=pair[0];area=CGRectUnion(area,[box convertRect:box.bounds toView:header]);
+        }
+        y=MAX(0,CGRectGetMinY(area)-12);
+        bottom=MIN(header.bounds.size.height,CGRectGetMaxY(area)+19);
+        if(bio && bio.window && !bio.hidden){
+            CGFloat bioTop=CGRectGetMinY([bio convertRect:bio.bounds toView:header]);
+            if(bioTop>CGRectGetMaxY(area))bottom=MIN(bottom,bioTop-3);
+        }
+        h=UTCompactHeight(width,bottom-y);
+        if(h<96)return NO;
+        y+=(bottom-y-h)*.5;
+        NSMutableArray<UIView *> *children=[NSMutableArray arrayWithObject:side];
+        for(NSUInteger i=0;i<children.count && i<72;i++){
+            UIView *child=children[i];
+            if(child.hidden || child.alpha<.05)continue;
+            CGRect frame=[child convertRect:child.bounds toView:header];
+            if([child isKindOfClass:UIControl.class] && child.userInteractionEnabled && frame.size.width>=16 &&
+               frame.size.width<face.size.width*.65 && CGRectGetMidX(frame)>CGRectGetMidX(face) && CGRectGetMidY(frame)>CGRectGetMidY(face)){
+                plus=(UIControl *)child;break;
+            }
+            [children addObjectsFromArray:child.subviews];
+        }
+    }
     if(!card){
         card=[[UTPortraitCard alloc]initWithFrame:CGRectZero];
         objc_setAssociatedObject(header,&utCardKey,card,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [header addSubview:card];
     }
     card.hidden=NO;card.frame=CGRectMake((header.bounds.size.width-width)*.5,y,width,h);
-    card.sources=buttons;card.pairs=items;card.avatarSource=side;card.identity=title.superview;
+    card.storyButton=plus;card.sources=buttons;card.pairs=items;card.avatarSource=side;card.identity=title.superview;
     card.portrait.image=photo;card.nameLine.text=name;card.handleLine.text=username;
     card.bio=shortBio?bio:nil;card.about.text=shortBio?lines.firstObject.text:nil;
     UIView *textSource=[main isDescendantOfView:side.superview]?main:CLDSafeKV(comp,@"mainView");
     if(textSource==side.superview || ![textSource isKindOfClass:UIView.class])textSource=title.superview;
     NSMutableArray *covered=[NSMutableArray arrayWithObjects:side,cta,nil];
-    if(textSource && textSource!=header && ![cta isDescendantOfView:textSource])[covered addObject:textSource];
+    if(compactOwn && handleLabel)[covered addObject:handleLabel];
+    if(!compactOwn && textSource && textSource!=header && ![cta isDescendantOfView:textSource])[covered addObject:textSource];
     for(NSArray *pair in items)if(![covered containsObject:pair[0]])[covered addObject:pair[0]];
+    if(main==header && title){
+        UIView *labels=title.superview;
+        BOOL group=compactOwn && labels!=header && labels.bounds.size.height<=100 && ![side isDescendantOfView:labels];
+        [covered addObject:group?labels:title];
+    }
     if(shortBio)[covered addObject:bio];
     [card cover:covered];
     [card render:own];
@@ -417,7 +567,7 @@ static void CLDApplySide(id comp, UIView *header) {
     [utHeaders addObject:header];
     static char decorKey;
     CAShapeLayer *decor=objc_getAssociatedObject(header,&decorKey);
-    if([CLDSettings.shared boolForKey:@"ut.profileShapes"]){
+    if(!UTNothingProfile() && [CLDSettings.shared boolForKey:@"ut.profileShapes"]){
         if(!decor){
             decor=[CAShapeLayer layer];
             [header.layer insertSublayer:decor atIndex:0];
@@ -465,14 +615,17 @@ static void CLDApplySide(id comp, UIView *header) {
         }
     }
     if (!side.superview || side.superview.bounds.size.width < 120) return;
-    BOOL modern=[CLDSettings.shared boolForKey:@"ut.profile"];
+    BOOL ownMono=UTNothingProfile() && [UTNameOwner(header) isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")];
+    BOOL modern=UTPortraitEnabled();
     UTPortraitCard *card=objc_getAssociatedObject(header,&utCardKey);
     if(modern && comp && main){
         if(UTLayoutProfile(comp,header,side,main))return;
         // A separate statistics container is used in some external profiles.
         if(main.superview && main.superview!=header && UTLayoutProfile(comp,header,side,main.superview))return;
     }
+    if(ownMono && UTLayoutProfile(comp,header,side,header))return;
     if(card && !card.hidden)[card reset];
+
     if(modern){UTShapeNativePortrait(UTPortraitImage(side),side);return;}
     if (!want) { UTMoveX(side,0); if (main) UTMoveX(main,0); return; }
     CGFloat W=side.superview.bounds.size.width, sw=side.bounds.size.width;
@@ -501,7 +654,7 @@ static void UTJoinBio(UIView *header, UIView *bar, UIView *base) {
     CGRect tab = [bar convertRect:bar.bounds toView:header];
     if (fabs(CGRectGetMidX(tab)-CGRectGetMidX(natural))>20) return;
     CGFloat gap = CGRectGetMinY(tab)-CGRectGetMaxY(natural);
-    BOOL joined = ![CLDSettings.shared boolForKey:@"ut.profile"] && gap >= -6 && gap < 42 && CGRectGetMinY(tab) > natural.origin.y+12;
+    BOOL joined = !UTPortraitEnabled() && gap >= -6 && gap < 42 && CGRectGetMinY(tab) > natural.origin.y+12;
     if (joined) natural.size.height = CGRectGetMinY(tab)-natural.origin.y;
     plate.frame = natural;
     plate.layer.maskedCorners = joined ? (kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner) : 15;
@@ -585,7 +738,7 @@ static void CLDStyleButtons(UIView *container) {
         if (v != container && [v isKindOfClass:UIControl.class] && sz.height >= 26 && sz.height <= 60 && sz.width >= 32) { [buttons addObject:v]; continue; }
         [q addObjectsFromArray:v.subviews];
     }
-    if (!buttons.count || [CLDSettings.shared boolForKey:@"ut.profile"]) return;
+    if (!buttons.count || UTPortraitEnabled()) return;
     [buttons sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
         CGFloat xa = [a convertRect:a.bounds toView:nil].origin.x, xb = [b convertRect:b.bounds toView:nil].origin.x;
         return xa < xb ? NSOrderedAscending : xa > xb ? NSOrderedDescending : NSOrderedSame;
@@ -634,7 +787,7 @@ static void CLDBioPlate(id comp, UIView *header) {
     UIView *plate = objc_getAssociatedObject(header, kBioPlateKey);
     UIView *bio = CLDCompView(CLDSafeKV(comp, @"bioComponent"));
     UIView *adv = CLDCompView(CLDSafeKV(comp, @"advancedComponent"));
-    if([CLDSettings.shared boolForKey:@"ut.profile"]){
+    if(UTPortraitEnabled()){
         plate.hidden=YES;
         if([adv.layer.mask.name isEqual:@"cld.chipsMask"])adv.layer.mask=nil;
         // Keep native link hit targets and attributes for multi-line biographies.
@@ -703,8 +856,8 @@ static void CLDBioPlate(id comp, UIView *header) {
     plate.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     plate.layer.cornerRadius = MIN(UTCornerRadius(18), f.size.height*.42);
     UIColor *acc = CLDTheme.shared.accentBright;
-    plate.backgroundColor = [acc colorWithAlphaComponent:[CLDSettings.shared boolForKey:@"ut.profile"]?.16:.10];
-    if([CLDSettings.shared boolForKey:@"ut.profile"])plate.layer.cornerRadius=MIN(26,f.size.height*.4);
+    plate.backgroundColor = [acc colorWithAlphaComponent:UTPortraitEnabled()?.16:.10];
+    if(UTPortraitEnabled())plate.layer.cornerRadius=MIN(26,f.size.height*.4);
     plate.layer.borderWidth = 0;
     objc_setAssociatedObject(plate,&utBaseBio,[NSValue valueWithCGRect:f],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     plate.hidden = NO;
@@ -812,7 +965,7 @@ static void CLDLookApply(id comp) {
     parts.comp = self;
     CLDLookApply(self);
     [header setNeedsLayout];
-    if([CLDSettings.shared boolForKey:@"ut.profile"]){
+    if(UTPortraitEnabled()){
         // Avatar fetches can complete without invalidating the header's layout.
         static char revisionKey;
         NSObject *revision=[NSObject new];
@@ -868,7 +1021,7 @@ static void UTReapplySide(UIView *container) {
 %hook TTKProfileCTAComponent
 - (CGFloat)topPadding {
     CGFloat native=%orig;
-    return native+([CLDSettings.shared boolForKey:@"ut.profile"]?MAX(32,MIN(281,UIScreen.mainScreen.bounds.size.width*.544)-148):0);
+    return native+(UTPortraitEnabled()?MAX(32,MIN(281,UIScreen.mainScreen.bounds.size.width*.544)-148):0);
 }
 - (void)p_relayoutItems {
     %orig;
@@ -1122,9 +1275,43 @@ static void UTRefreshNames(UIViewController *owner){
         if(vc && (!owner || owner==vc))UTStyleLabel(label,[vc isKindOfClass:NSClassFromString(@"TTKProfileHomeViewController")]);
     }
 }
+static void UTRefreshOwnProfile(UIViewController *owner){
+    if(!owner.viewIfLoaded.window)return;
+    UIView *header=CLDFindClass(owner.view,@"TTKProfileHeaderView",12) ?:
+                   CLDFindClass(owner.view,@"TTKProfileHeaderAdaptorView",12) ?:
+                   CLDFindClass(owner.view,@"TTKProfileHeaderTopContainerView",12);
+    if(!header || objc_getAssociatedObject(header,&utOwnBusy))return;
+    if(!UTNothingProfile())return;
+    objc_setAssociatedObject(header,&utOwnBusy,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    @try {
+        UIView *avatar=CLDFindClass(header,@"TTKProfileAvatarContainerView",9) ?:
+                       CLDFindClass(header,@"TTKProfileAvatarSectionView",9) ?:
+                       CLDFindClass(header,@"TTKAvatarView",9);
+        if(!UTHasProfileCard(header) && UTNothingProfile() && avatar)
+            UTLayoutProfile(CLDProfileHeaderComponent(header),header,avatar,header);
+
+    } @finally {
+        objc_setAssociatedObject(header,&utOwnBusy,nil,OBJC_ASSOCIATION_ASSIGN);
+    }
+}
 %group Grid
 %hook TTKProfileHomeViewController
-- (void)viewDidLayoutSubviews { %orig; UTRefreshNames((UIViewController *)self); CLDGridGuardSoon((UIViewController *)self); }
+- (void)viewDidLayoutSubviews {
+    %orig;
+    UIViewController *owner=(UIViewController *)self;
+    UTRefreshNames(owner);CLDGridGuardSoon(owner);
+    UTRefreshOwnProfile(owner);
+}
+- (void)viewDidAppear:(BOOL)animated {
+    %orig;
+    if(!UTNothingProfile())return;
+    __weak UIViewController *owner=(UIViewController *)self;
+    for(NSNumber *delay in @[@.12,@.65,@2.0]){
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(delay.doubleValue*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+            if(owner.viewIfLoaded.window)UTRefreshOwnProfile(owner);
+        });
+    }
+}
 %end
 %hook TTKProfileOtherViewController
 - (void)viewDidLayoutSubviews { %orig; UTRefreshNames((UIViewController *)self); CLDGridGuardSoon((UIViewController *)self); }

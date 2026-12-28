@@ -16,6 +16,7 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import "CLDSettings.h"
+#import "CLDSafeKV.h"
 #import "CLDTheme.h"
 #import "CLDLogger.h"
 #import "CLDLoc.h"
@@ -65,14 +66,24 @@ static double CLDVTTTime(NSString *t) {
 static NSArray<CLDCue *> *CLDParseVTT(NSString *vtt) {
     NSMutableArray *out = [NSMutableArray array];
     CLDCue *cur = nil;
+    static NSRegularExpression *timing;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        timing = [NSRegularExpression regularExpressionWithPattern:@"^((?:\\d+:)?\\d{2}:\\d{2}[.,]\\d{3})\\s*-->\\s*((?:\\d+:)?\\d{2}:\\d{2}[.,]\\d{3})(?:\\s|$)" options:0 error:nil];
+    });
+    vtt = [vtt stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
     for (NSString *raw in [vtt componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
         NSString *line = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-        NSRange arrow = [line rangeOfString:@"-->"];
-        if (arrow.location != NSNotFound) {
+        if ([line containsString:@"-->"]) {
+            NSTextCheckingResult *match = [timing firstMatchInString:line options:0 range:NSMakeRange(0, line.length)];
+            cur = nil;
+            if (!match) continue;
+            double start = CLDVTTTime([line substringWithRange:[match rangeAtIndex:1]]);
+            double end = CLDVTTTime([line substringWithRange:[match rangeAtIndex:2]]);
+            if (!isfinite(start) || !isfinite(end) || end <= start) continue;
             cur = [CLDCue new];
-            cur.start = CLDVTTTime([line substringToIndex:arrow.location]);
-            NSString *rest = [line substringFromIndex:arrow.location + 3];
-            cur.end = CLDVTTTime([rest componentsSeparatedByString:@" "].firstObject ?: rest);
+            cur.start = start;
+            cur.end = end;
             cur.text = @"";
             [out addObject:cur];
             continue;
@@ -152,17 +163,32 @@ static NSCache<NSString *, NSArray *> *gBlockCache;
 static __weak UIViewController *gFeedVC;
 static CFTimeInterval gSkipAt = 0;
 
+@interface CLDSkipPill : UIView
+@property (nonatomic) double backTo;
+@property (nonatomic, copy) NSString *itemID;
+@property (nonatomic, weak) UIViewController *feed;
+@end
+static CLDSkipPill *gPill;
+static NSString *CLDSponsorItemID(id item) {
+    id value = CLDSafeKV(item, @"itemID") ?: CLDSafeKV(item, @"awemeId") ?: CLDSafeKV(item, @"awemeID");
+    return [value isKindOfClass:NSString.class] ? value : [value isKindOfClass:NSNumber.class] ? [value stringValue] : nil;
+}
+
 void CLDSponsorAudioNewVideo(void);
 void CLDSponsorSpeechNewVideo(void);
 static void CLDSponsorPrepare(id aweme) {
-    if (!CLDSponsorOn() || !aweme) return;
-    NSString *aid = nil;
-    @try { id v = [aweme valueForKey:@"awemeId"]; aid = [v isKindOfClass:NSString.class] ? v : [v description]; } @catch (__unused NSException *e) {}
-    if (!aid.length) return;
-    if (![gAweme isEqualToString:aid]) { CLDSponsorAudioNewVideo(); CLDSponsorSpeechNewVideo(); }
+    NSString *aid = CLDSponsorItemID(aweme);
+    if (![gAweme isEqualToString:aid]) {
+        [gPill removeFromSuperview];
+        gPill = nil;
+        gSkipAt = 0;
+        CLDSponsorAudioNewVideo();
+        CLDSponsorSpeechNewVideo();
+    }
     gAweme = aid;
     gBlocks = nil;
     gLetPlay = [NSMutableSet set];
+    if (!aid.length) return;
     @try { gDuration = [[[aweme valueForKey:@"video"] valueForKey:@"duration"] doubleValue] / 1000.0; } @catch (__unused NSException *e) { gDuration = 0; }
     if (!gBlockCache) { gBlockCache = [NSCache new]; gBlockCache.countLimit = 40; }
     NSArray *cached = [gBlockCache objectForKey:aid];
@@ -192,15 +218,18 @@ static void CLDSponsorPrepare(id aweme) {
 
 #pragma mark - the pill
 
-@interface CLDSkipPill : UIView
-@property (nonatomic) double backTo;
-@end
-static CLDSkipPill *gPill;
-
 static void CLDSeek(double t);
 
 @implementation CLDSkipPill
 - (void)back {
+    UIViewController *feed = self.feed;
+    id post = CLDSafeKV(feed, @"currentPlayingAweme") ?: CLDSafeKV(feed, @"currentAweme");
+    if (self != gPill || !CLDSponsorOn() || feed != gFeedVC || !self.window ||
+        feed.viewIfLoaded.window != self.window || ![self.itemID isEqualToString:gAweme] ||
+        ![self.itemID isEqualToString:CLDSponsorItemID(post)]) {
+        [self hideNow];
+        return;
+    }
     if (!gLetPlay) gLetPlay = [NSMutableSet set];
     [gLetPlay addObject:@(self.backTo)];
     CLDSeek(self.backTo);
@@ -217,6 +246,8 @@ static void CLDShowPill(UIView *anchor, double backTo, NSString *sid) {
     [gPill removeFromSuperview];
     CLDSkipPill *p = [CLDSkipPill new];
     p.backTo = backTo;
+    p.itemID = gAweme;
+    p.feed = gFeedVC;
     p.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.82];
     p.layer.cornerRadius = 18;
     p.layer.cornerCurve = kCACornerCurveContinuous;

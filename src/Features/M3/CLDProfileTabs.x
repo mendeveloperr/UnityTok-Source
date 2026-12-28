@@ -9,15 +9,16 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "CLDSettings.h"
+#import "UTProfileTheme.h"
 #import "CLDTheme.h"
 
 static const void *kCapsuleKey = &kCapsuleKey;
 static const void *kPillKey = &kPillKey;
 
-static BOOL CLDProfileTabsOn(void) { return ([CLDSettings.shared boolForKey:@"feature.m3Profile"] || [CLDSettings.shared boolForKey:@"ut.profile"]); }
+static BOOL CLDProfileTabsOn(void) { return (UTLegacyProfileEnabled() || UTPortraitEnabled()); }
 
 static UIColor *CLDTabTone(CGFloat alpha) {
-    return [CLDTheme.shared.accentBright colorWithAlphaComponent:alpha];
+    return [CLDTheme.shared.controlOn colorWithAlphaComponent:alpha];
 }
 
 void UTProfileTabBackground(UIView *bar, UIView *base);

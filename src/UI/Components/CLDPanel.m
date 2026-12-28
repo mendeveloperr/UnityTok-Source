@@ -88,14 +88,14 @@ static UIBezierPath *CLDPTile(CGRect r, CGFloat top, CGFloat bottom) {
     _cardColor = t.surface;
     _tileColor = CLDPMix(_cardColor, t.textPrimary, 0.06);
     _root = [CLDPanelView new];
-    _root.tintColor=t.accentBright;
+    _root.tintColor=t.controlOn;
     _dim = [UIView new];
     _dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.45];
     [_dim addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(close)]];
     [_root addSubview:_dim];
     _card = [UIView new];
     _card.backgroundColor = _cardColor;
-    _card.layer.cornerRadius = t.design==CLDDesignTikTok?32:t.cardRadius;
+    _card.layer.cornerRadius = t.design==CLDDesignExpressive?32:t.cardRadius;
     _card.layer.cornerCurve = kCACornerCurveContinuous;
     _card.clipsToBounds = YES;
     [_root addSubview:_card];
@@ -217,9 +217,9 @@ static UIBezierPath *CLDPTile(CGRect r, CGFloat top, CGFloat bottom) {
     mark.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
     mark.layer.cornerRadius = 12;
     mark.layer.masksToBounds = YES;
-    if (chosen) { mark.backgroundColor = t.accentBright; mark.text = @"✓"; mark.textColor = CLDPOnAccent(t.accentBright); }
+    if (chosen) { mark.backgroundColor = t.controlOn; mark.text = @"✓"; mark.textColor = CLDPOnAccent(t.controlOn); }
     else { mark.layer.borderWidth = 2; mark.layer.borderColor = t.textMuted.CGColor; }
-    [self fillRow:r lead:mark title:title detail:nil color:chosen ? t.accentBright : t.textPrimary];
+    [self fillRow:r lead:mark title:title detail:nil color:chosen ? t.controlOn : t.textPrimary];
     return self;
 }
 - (UIImageView *)glyph:(NSString *)symbol color:(UIColor *)c {
@@ -233,7 +233,7 @@ static UIBezierPath *CLDPTile(CGRect r, CGFloat top, CGFloat bottom) {
     CLDTheme *t = CLDTheme.shared;
     CLDPanelRow *r = [self rowIn];
     r.tap = tap;
-    [self fillRow:r lead:[self glyph:symbol color:t.accentBright] title:title detail:detail color:t.textPrimary];
+    [self fillRow:r lead:[self glyph:symbol color:t.controlOn] title:title detail:detail color:t.textPrimary];
     return self;
 }
 - (instancetype)danger:(NSString *)symbol title:(NSString *)title detail:(NSString *)detail tap:(void (^)(void))tap {
@@ -252,11 +252,11 @@ static UIBezierPath *CLDPTile(CGRect r, CGFloat top, CGFloat bottom) {
     f.font = [t bodyFontOfSize:16 weight:UIFontWeightRegular];
     f.textColor = t.textPrimary;
     f.attributedPlaceholder = [[NSAttributedString alloc] initWithString:placeholder ?: @"" attributes:@{NSForegroundColorAttributeName: t.textMuted}];
-    f.tintColor=t.accentBright;
+    f.tintColor=t.controlOn;
     f.backgroundColor=t.surface2;
-    f.layer.cornerRadius=t.design==CLDDesignTikTok?20:12;
+    f.layer.cornerRadius=t.design==CLDDesignExpressive?20:t.design==CLDDesignNothing?22:12;
     f.layer.borderWidth = 1;
-    f.layer.borderColor = [t.accentBright colorWithAlphaComponent:.62].CGColor;
+    f.layer.borderColor = [t.controlOn colorWithAlphaComponent:.62].CGColor;
     f.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 16, 10)];
     f.leftViewMode = UITextFieldViewModeAlways;
     f.clearButtonMode = UITextFieldViewModeWhileEditing;
@@ -283,7 +283,7 @@ static UIBezierPath *CLDPTile(CGRect r, CGFloat top, CGFloat bottom) {
 }
 - (void)setError:(NSString *)error {
     _error.text = error;
-    _field.layer.borderColor = error.length ? _error.textColor.CGColor : CLDTheme.shared.accentBright.CGColor;
+    _field.layer.borderColor = error.length ? _error.textColor.CGColor : CLDTheme.shared.controlOn.CGColor;
     _field.layer.borderWidth = error.length ? 2 : 1;
     [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeError];
     [self layout];
@@ -293,9 +293,9 @@ static UIBezierPath *CLDPTile(CGRect r, CGFloat top, CGFloat bottom) {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     [b setTitle:title forState:UIControlStateNormal];
     b.titleLabel.font = [t bodyFontOfSize:15 weight:UIFontWeightMedium];
-    b.backgroundColor = filled ? t.accentBright : [t.accentBright colorWithAlphaComponent:.14];
-    [b setTitleColor:filled ? CLDPOnAccent(t.accentBright) : t.accentBright forState:UIControlStateNormal];
-    b.layer.cornerRadius = t.design==CLDDesignTikTok?24:20;
+    b.backgroundColor = filled ? t.controlOn : [t.controlOn colorWithAlphaComponent:.14];
+    [b setTitleColor:filled ? CLDPOnAccent(t.controlOn) : t.controlOn forState:UIControlStateNormal];
+    b.layer.cornerRadius = t.design==CLDDesignExpressive?24:t.design==CLDDesignNothing?25:20;
     b.layer.cornerCurve = kCACornerCurveContinuous;
     [b.heightAnchor constraintEqualToConstant:48].active = YES;
     [_buttons addArrangedSubview:b];

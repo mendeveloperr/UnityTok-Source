@@ -32,19 +32,15 @@
 #import "CLDLogger.h"
 #import "UTAccount.h"
 
-// «Прочитать всё» (CLDReadAll) is an explicit request to read on the server: the ghost mode
-// stands aside for a few seconds while it runs.
-static CFAbsoluteTime gGhostPausedUntil = 0;
-void CLDGhostPause(double seconds) { gGhostPausedUntil = CFAbsoluteTimeGetCurrent() + seconds; }
-
-static BOOL CLDGhostOn(void) {
-    if (CFAbsoluteTimeGetCurrent() < gGhostPausedUntil) return NO;
-    return [CLDSettings.shared boolForKey:@"feature.ghost"];
-}
+// The inbox batch starts on the main queue and can finish on the IM queue.
+// Only read receipts may pass through while «Прочитать всё» runs.
+static _Atomic(double) gGhostReadsPausedUntil;
+void CLDGhostPauseReads(double seconds) { gGhostReadsPausedUntil = CACurrentMediaTime() + seconds; }
 // 0.83 (owner: «сделай режим призрака более расширенным — выбирать, на что он действует»): every
 // kind has its own switch, ghost.<kind>; never set = on (the ghost as it always was).
 static BOOL CLDGhostFor(NSString *kind) {
-    if (!CLDGhostOn()) return NO;
+    if (![CLDSettings.shared boolForKey:@"feature.ghost"]) return NO;
+    if ([kind isEqualToString:@"read"] && CACurrentMediaTime() < gGhostReadsPausedUntil) return NO;
     id v = [CLDSettings.shared objectForKey:[@"ghost." stringByAppendingString:kind]];
     // 2.1.54 (owner: «не сохраняются просмотренные видео в недавно просмотренных»): hiding video views drops the play's
     // stats request, and TikTok's watch history is written from that very request. It is off unless switched on itself.
@@ -218,6 +214,33 @@ static NSMutableOrderedSet<NSString *> *CLDKeptIDs(void) {
     return set;
 }
 
+// Allow the native IM write and the marker queued on main to finish after
+// suspension starts. Coalesce bursts. This is not a permanent background mode.
+static UIBackgroundTaskIdentifier utRecallTask;
+static NSUInteger utRecallGeneration;
+static void UTEndRecallTime(void){
+    if(utRecallTask==UIBackgroundTaskInvalid)return;
+    UIBackgroundTaskIdentifier task=utRecallTask;
+    utRecallTask=UIBackgroundTaskInvalid;
+    [UIApplication.sharedApplication endBackgroundTask:task];
+}
+static void UTWithRecallTime(void){
+    if(!NSThread.isMainThread){
+        dispatch_async(dispatch_get_main_queue(),^{UTWithRecallTime();});
+        return;
+    }
+    UIApplication *app=UIApplication.sharedApplication;
+    if(app.applicationState==UIApplicationStateActive || !CLDKeepDeleted())return;
+    if(utRecallTask==UIBackgroundTaskInvalid){
+        utRecallTask=[app beginBackgroundTaskWithName:@"UnityTok.IM.Write" expirationHandler:^{UTEndRecallTime();}];
+    }
+    if(utRecallTask==UIBackgroundTaskInvalid)return;
+    NSUInteger generation=++utRecallGeneration;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,4*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        if(generation==utRecallGeneration)UTEndRecallTime();
+    });
+}
+
 static void CLDRememberKept(id msg) {
     if (!msg) return;
     objc_setAssociatedObject(msg, kKeptMsgKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -227,6 +250,7 @@ static void CLDRememberKept(id msg) {
         dispatch_async(dispatch_get_main_queue(), ^{ CLDRememberKept(msg); });
         return;
     }
+    UTWithRecallTime();
     NSMutableOrderedSet *set = CLDKeptIDs();
     if ([set containsObject:mid]) return;
     [set addObject:mid];
@@ -258,18 +282,34 @@ static void CLDRememberKeptID(NSString *mid) {
 
 // Not yours: the sender is someone else (your own unsend stays unsent).
 static BOOL CLDFromOther(id msg) {
-    NSString *me = [UTAccount.shared currentUID];
-    id s = CLDKV(msg, @"senderUid");
-    NSString *sender = [s respondsToSelector:@selector(stringValue)] ? [s stringValue] : ([s isKindOfClass:NSString.class] ? s : nil);
-    return me.length && sender.length && ![sender isEqualToString:me];
+    if(!msg || [CLDKV(msg,@"sendFromMe") boolValue] || [CLDKV(msg,@"recalledByMe") boolValue] ||
+       [CLDKV(msg,@"isViolatedMessage") boolValue])return NO;
+    NSString *me=UTAccount.shared.currentUID;
+    if(!me.length)return NO;
+    BOOL incoming=NO;
+    for(NSString *field in @[@"fromUid",@"senderUid"]){
+        id raw=CLDKV(msg,field);
+        NSString *sender=[raw isKindOfClass:NSString.class]?raw:([raw isKindOfClass:NSNumber.class]?[raw stringValue]:nil);
+        if(!sender.length || sender.longLongValue<=0)continue;
+        if([sender isEqualToString:me])return NO;
+        incoming=YES;
+    }
+    return incoming;
 }
 
 // Something to show: text, or any non-empty content the placeholder would have replaced.
 static BOOL CLDHasContent(id msg) {
-    for (NSString *k in @[@"text", @"content", @"contentDict"]) {
+    for (NSString *k in @[@"text", @"content", @"contentDict", @"fullContentDict"]) {
         id v = CLDKV(msg, k);
         if ([v isKindOfClass:NSString.class] && [(NSString *)v length]) return YES;
-        if ([v isKindOfClass:NSDictionary.class] && [(NSDictionary *)v count]) return YES;
+        if ([v isKindOfClass:NSDictionary.class] && [(NSDictionary *)v count]){
+            if(![k isEqual:@"fullContentDict"])return YES;
+            for(NSString *key in @[@"text",@"content",@"image",@"video",@"audio",@"sticker"]){
+                id payload=v[key];
+                if(([payload isKindOfClass:NSString.class] && [payload length]) ||
+                   ([payload isKindOfClass:NSDictionary.class] && [payload count]))return YES;
+            }
+        }
     }
     return NO;
 }
@@ -323,25 +363,52 @@ static NSString *CLDRawUID(id selfObj, SEL sel, NSUInteger argIndex, void *raw) 
     return nil;
 }
 
-%hook TIMMessageUpdater
-// 2.1.12 (owner: «удалённые сообщения — механизм как у эталон»): TikTok deletes nothing when a message is recalled — it
-// only marks it, and every screen then shows «unsent a message». A recall by someone else is simply not marked any more:
-// the message stays what it was, everywhere, and its id is remembered to draw it see-through. Your own unsend goes the
-// usual way (so «Отменить отправку» and editing keep working).
-- (void)localMarkMessageAsRecalledWithMessageID:(void *)mid conversationID:(void *)cid recallUID:(void *)uid completion:(id)completion {
+// TikTok 48.2 has two recall entry points with the same four object
+// arguments. Forward the original completion unchanged and exactly once.
+static BOOL UTIncomingRecall(id owner,SEL selector,void *mid,void *uid){
     @try {
-        if (CLDKeepDeleted()) {
-            NSString *by = CLDRawUID((id)self, _cmd, 4, uid), *me = [UTAccount.shared currentUID];
-            if (by.length && me.length && ![by isEqualToString:me]) {
-                NSString *m = CLDRawUID((id)self, _cmd, 2, mid);
-                CLDRememberKeptID(m);
-                static int n; if (n++ < 5) CLDLog(@"deleted: recall by %@ of %@ — not marked, kept as it was", by, m ?: @"?");
-                return;
-            }
-        }
-    } @catch (__unused NSException *e) {}
+        if(!CLDKeepDeleted())return NO;
+        NSString *by=CLDRawUID(owner,selector,4,uid), *me=UTAccount.shared.currentUID;
+        NSString *m=CLDRawUID(owner,selector,2,mid);
+        if(!m.length || by.longLongValue<=0 || !me.length || [by isEqualToString:me])return NO;
+        UTWithRecallTime();
+        CLDRememberKeptID(m);
+        static int n; if(n++ < 5) CLDLog(@"deleted: recall by %@ of %@ — keeping received content",by,m);
+        return YES;
+    } @catch(__unused NSException *e){return NO;}
+}
+static SEL UTKeepSelector(void){
+    return NSSelectorFromString(@"localMarkMessageAsRecalledKeepContentWithMessageID:conversationID:recallUID:completion:");
+}
+static BOOL UTHasKeepPath(Class cls){
+    Method m=class_getInstanceMethod(cls,UTKeepSelector());
+    if(!m || method_getNumberOfArguments(m)!=6 || method_getTypeEncoding(m)[0]!='v')return NO;
+    for(unsigned int i=2;i<6;i++){
+        char type[16]={0};method_getArgumentType(m,i,type,sizeof(type));
+        if(type[0]!='@')return NO;
+    }
+    return YES;
+}
+static _Thread_local BOOL utForwardingRecall;
+%hook TIMMessageUpdater
+- (void)localMarkMessageAsRecalledWithMessageID:(void *)mid conversationID:(void *)cid recallUID:(void *)uid completion:(id)completion {
+    if(!utForwardingRecall && UTIncomingRecall(self,_cmd,mid,uid) && UTHasKeepPath(object_getClass(self))){
+        utForwardingRecall=YES;
+        @try {
+            ((void(*)(id,SEL,id,id,id,id))objc_msgSend)(self,UTKeepSelector(),(__bridge id)mid,(__bridge id)cid,(__bridge id)uid,completion);
+        } @finally {utForwardingRecall=NO;}
+        return;
+    }
     %orig;
 }
+%end
+%group UTKeepContentPath
+%hook TIMMessageUpdater
+- (void)localMarkMessageAsRecalledKeepContentWithMessageID:(id)mid conversationID:(id)cid recallUID:(id)uid completion:(id)completion {
+    if(!utForwardingRecall)UTIncomingRecall(self,_cmd,(__bridge void *)mid,(__bridge void *)uid);
+    %orig;
+}
+%end
 %end
 
 // 2.1.9 (owner: «не работает сохранение удаленных сообщений»): TikTok 47.8 keeps a recalled message's content for a
@@ -417,9 +484,14 @@ static void CLDInstallViewGhost(void) {
 BOOL CLDModDisabled(void);
 %ctor {
     if (CLDModDisabled()) return;
+    utRecallTask=UIBackgroundTaskInvalid;
     %init;
     // Only where all three are plain void methods (an unknown return type is left alone).
     Class up = objc_getClass("TIMMessageUpdater");
+    if(up && UTHasKeepPath(up)){ %init(UTKeepContentPath); }
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){
+        UTEndRecallTime();
+    }];
     BOOL voidAll = up != Nil;
     for (NSString *sel in @[@"permanentlyClearRecalledContentForMessageID:conversationID:",
                             @"p_permanentlyClearRecalledContentOnWriteQueue:conversationID:", @"scanAndCleanupRecalledMessages"]) {

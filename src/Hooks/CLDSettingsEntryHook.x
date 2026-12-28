@@ -6,7 +6,7 @@
 //    section — the very first thing you see when settings open.
 //  • Classic sub-pages (AWESettingBaseViewController): a UnityTok section
 //    prepended to viewModel.sectionDataArray.
-//  • Anywhere: two-finger tap opens the mod menu (replaces the old shake).
+//  • Feed and profiles: two-finger double tap opens the mod menu (replaces the old shake).
 //
 // VERIFY ON DEVICE: banner position (TikTok may reset contentInset on reload —
 // re-applied every layout pass), classic cellType 26.
@@ -59,13 +59,12 @@ static UIImage *UTTelegramGlyph(void) {
     return [glyph imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
 
-static void CLDPresentModSettings(void) {
+static void UTPresentSettingsIn(UIWindow *key) {
     if (CLDModDisabled()) { CLDVersionGateShow(); return; }   // 2.1.1: a revoked version has no menu
-    UIWindow *key = nil;
-    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
-        if (![s isKindOfClass:UIWindowScene.class]) continue;
-        for (UIWindow *w in ((UIWindowScene *)s).windows) { if (w.isKeyWindow) { key = w; break; } }
-        if (key) break;
+    if(!key)for(UIScene *scene in UIApplication.sharedApplication.connectedScenes){
+        if(![scene isKindOfClass:UIWindowScene.class] || scene.activationState!=UISceneActivationStateForegroundActive)continue;
+        for(UIWindow *w in ((UIWindowScene *)scene).windows)if(w.isKeyWindow){key=w;break;}
+        if(key)break;
     }
     UIViewController *top = key.rootViewController;
     while (top.presentedViewController) top = top.presentedViewController;
@@ -84,6 +83,7 @@ static void CLDPresentModSettings(void) {
     nav.modalPresentationStyle = UIModalPresentationOverFullScreen;   // the menu animates itself in
     [top presentViewController:nav animated:NO completion:nil];
 }
+static void CLDPresentModSettings(void){ UTPresentSettingsIn(nil); }
 
 // ---- Classic sub-pages ----
 
@@ -333,7 +333,11 @@ static char kCLDFallbackKey;  // on the list: the list ignored the room, the row
         if (!label && [v isKindOfClass:UILabel.class] && ((UILabel *)v).text.length) label = (UILabel *)v;
         [q addObjectsFromArray:v.subviews];
     }
-    _card.backgroundColor = content.backgroundColor ?: UIColor.secondarySystemBackgroundColor;
+    UIColor *sample=content.backgroundColor ?: UIColor.systemBackgroundColor;
+    CGFloat value=0;
+    BOOL dark=[[sample resolvedColorWithTraitCollection:cell.traitCollection] getHue:nil saturation:nil brightness:&value alpha:nil] ?
+        value<.5 : cell.traitCollection.userInterfaceStyle==UIUserInterfaceStyleDark;
+    _card.backgroundColor = ([CLDSettings.shared boolForKey:@"oled.blackUI"] || dark) ? UIColor.blackColor : UIColor.whiteColor;
     _card.layer.cornerRadius = 22;
     _card.clipsToBounds = YES;
     _card.layer.borderWidth = 0.75;
@@ -494,94 +498,70 @@ static char kCLDFallbackKey;  // on the list: the list ignored the room, the row
 
 // ---- Two-finger double tap anywhere ----
 //
-// Read straight from the window's event stream (-sendEvent:), not with a gesture
-// recognizer: TikTok's own recognizers (feed pager, double-tap like, pinch) won the
-// competition for two-finger touches, so a window-level recognizer never fired.
-// A "tap" = exactly two fingers down within 0.15 s, lifted within 0.35 s, moved < 12 pt;
-// two taps within 0.5 s open the menu. Touches still reach TikTok unchanged.
-// 0.35: a tap was counted only when both fingers were lifted in the same event; lifted one
-// after the other (the usual case) the last event held one finger and the tap was lost —
-// "works now and then". The fingers are now counted over the whole gesture.
-static NSTimeInterval gTapDownAt, gLastTapAt;
-static NSMapTable<UITouch *, NSValue *> *gTapStarts;   // finger → where it went down
-static NSInteger gTapFingers;
-static BOOL gTapActive, gTapValid;
-
-// Owner 0.37: typing with two thumbs opened the menu — quick alternating key presses look
-// like two-finger taps. While the keyboard is up (or in its windows) the gesture is not read.
-static BOOL gKeyboardUp;
-static void CLDWatchKeyboard(void) {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
-        [nc addObserverForName:UIKeyboardWillShowNotification object:nil queue:nil usingBlock:^(__unused NSNotification *n) { gKeyboardUp = YES; }];
-        [nc addObserverForName:UIKeyboardDidHideNotification object:nil queue:nil usingBlock:^(__unused NSNotification *n) { gKeyboardUp = NO; }];
+static BOOL UTRecordingScreen(UIResponder *r){
+    static char checked;
+    Class cls=r.class;
+    NSNumber *prior=objc_getAssociatedObject(cls,&checked);
+    if(prior)return prior.boolValue;
+    NSString *name=NSStringFromClass(cls);
+    BOOL recording=NO;
+    for(NSString *part in @[@"ACCRecord",@"AWECamera",@"CameraViewController",@"CameraContainer",@"VideoRecord",@"RecordViewController",@"RecordContainer",@"RecordPanel",@"Recorder",@"CaptureViewController",@"ShootViewController",@"RecordRoot",@"RecordPage"])
+        if([name localizedCaseInsensitiveContainsString:part]){recording=YES;break;}
+    objc_setAssociatedObject(cls,&checked,@(recording),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return recording;
+}
+static UIViewController *UTGesturePage(UIView *touch, UIWindow *window){
+    if(!touch || touch.window!=window || window.hidden)return nil;
+    UIViewController *top=window.rootViewController;
+    for(int i=0;top && i<24;i++){
+        if(UTRecordingScreen(top)||[top isKindOfClass:CLDSettingsViewController.class])return nil;
+        UIViewController *next=top.presentedViewController;
+        if(!next && [top isKindOfClass:UINavigationController.class])next=((UINavigationController *)top).visibleViewController;
+        if(!next && [top isKindOfClass:UITabBarController.class])next=((UITabBarController *)top).selectedViewController;
+        if(!next || top==next)break;
+        top=next;
+    }
+    int remaining=72;
+    for(UIResponder *r=touch;r && r!=window && remaining-->0;r=r.nextResponder)
+        if(UTRecordingScreen(r)||[r isKindOfClass:CLDSettingsViewController.class])return nil;
+    return top;
+}
+// A recognizer on the content window receives both fingers even if they land
+// on different views. UIKit handles staggered releases and the double-tap interval.
+@interface UTMenuGesture : NSObject <UIGestureRecognizerDelegate>
+@end
+@implementation UTMenuGesture
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)t {
+    return UTGesturePage(t.view,(UIWindow *)g.view)!=nil;
+}
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {return YES;}
+- (void)utQuickMenu:(UITapGestureRecognizer *)g {
+    UIWindow *w=(UIWindow *)g.view;
+    CGPoint p=[g locationInView:w];
+    dispatch_async(dispatch_get_main_queue(),^{
+        if(!UTGesturePage([w hitTest:p withEvent:nil],w))return;
+        @try {UTPresentSettingsIn(w);} @catch(__unused NSException *e){}
     });
 }
-
-static void CLDTrackTwoFinger(UIEvent *event, UIWindow *w) {
-    if (event.type != UIEventTypeTouches) return;
-    CLDBurnInTouched();
-    CLDWatchKeyboard();
-    NSString *wc = NSStringFromClass(w.class);
-    if (gKeyboardUp || [wc containsString:@"Keyboard"] || [wc containsString:@"TextEffects"]) { gTapActive = NO; gLastTapAt = 0; return; }
-    NSSet<UITouch *> *all = [event touchesForWindow:w];
-    if (!all.count) return;
-    // 0.68 (owner: «убери всё, что может мешать проводнику»): while Files / share is on screen the
-    // touches are not looked at at all (checked once, when a gesture starts).
-    if (!gTapActive) {
-        extern BOOL CLDSystemSheetUp(void);
-        BOOL began = NO;
-        for (UITouch *x in all) if (x.phase == UITouchPhaseBegan) { began = YES; break; }
-        if (!began || CLDSystemSheetUp()) { gLastTapAt = 0; return; }
-    }
-    if (!gTapStarts) gTapStarts = [NSMapTable weakToStrongObjectsMapTable];
-    NSTimeInterval now = event.timestamp;
-    NSInteger down = 0;
-    for (UITouch *x in all) {
-        if (x.phase == UITouchPhaseBegan) {
-            if (!gTapActive) {
-                gTapActive = YES; gTapValid = YES; gTapDownAt = now; gTapFingers = 0;
-                [gTapStarts removeAllObjects];
-            } else if (now - gTapDownAt > 0.2) {
-                gTapValid = NO;   // the second finger came too late: not a two-finger tap
-            }
-            if (![gTapStarts objectForKey:x]) {
-                [gTapStarts setObject:[NSValue valueWithCGPoint:[x locationInView:w]] forKey:x];
-                gTapFingers++;
-            }
-        }
-        // A cancelled finger counts as lifted: TikTok's own recognizers (pinch, pager) cancel
-        // touches in their views, which must not cost the tap.
-        if (x.phase != UITouchPhaseEnded && x.phase != UITouchPhaseCancelled) down++;
-        NSValue *start = [gTapStarts objectForKey:x];
-        if (start) {
-            CGPoint a = start.CGPointValue, p = [x locationInView:w];
-            if (hypot(p.x - a.x, p.y - a.y) > 18) gTapValid = NO;   // a swipe / pinch, not a tap
-        }
-    }
-    if (!gTapActive) return;
-    if (gTapFingers > 2) gTapValid = NO;
-    if (down > 0) return;
-    // Every finger is up: the gesture is over.
-    gTapActive = NO;
-    [gTapStarts removeAllObjects];
-    BOOL tap = gTapValid && gTapFingers == 2 && now - gTapDownAt < 0.5;
-    if (!tap) { gLastTapAt = 0; return; }
-    if (gLastTapAt > 0 && now - gLastTapAt < 0.6) {
-        gLastTapAt = 0;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
-            @try { CLDPresentModSettings(); } @catch (__unused NSException *e) {}
-        });
-    } else {
-        gLastTapAt = now;
-    }
+@end
+static void UTInstallMenu(UIWindow *w){
+    static char installed;
+    if(!w || w.hidden || !w.rootViewController || objc_getAssociatedObject(w,&installed))return;
+    NSString *name=NSStringFromClass(w.class);
+    if([name containsString:@"Keyboard"] || [name containsString:@"TextEffects"])return;
+    UTMenuGesture *target=[UTMenuGesture new];
+    UITapGestureRecognizer *g=[[UITapGestureRecognizer alloc] initWithTarget:target action:@selector(utQuickMenu:)];
+    g.numberOfTouchesRequired=2;g.numberOfTapsRequired=2;
+    g.delegate=target;g.cancelsTouchesInView=NO;g.delaysTouchesBegan=NO;g.delaysTouchesEnded=NO;
+    objc_setAssociatedObject(w,&installed,target,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [w addGestureRecognizer:g];
 }
-
-%hook UIWindow
+%hook UIApplication
 - (void)sendEvent:(UIEvent *)event {
-    @try { CLDTrackTwoFinger(event, (UIWindow *)self); } @catch (__unused NSException *e) {}
+    if(event.type==UIEventTypeTouches)@try{
+        CLDBurnInTouched();
+        for(UITouch *t in event.allTouches)if(t.phase==UITouchPhaseBegan)UTInstallMenu(t.window);
+    }@catch(__unused NSException *e){}
     %orig;
 }
 %end
@@ -591,4 +571,8 @@ BOOL CLDModDisabled(void);
 %ctor {
     if (CLDModDisabled()) return;
     %init;
+    for(NSString *notification in @[UIWindowDidBecomeVisibleNotification,UIWindowDidBecomeKeyNotification])
+        [NSNotificationCenter.defaultCenter addObserverForName:notification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){
+            UTInstallMenu(note.object);
+        }];
 }

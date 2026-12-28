@@ -13,7 +13,10 @@
 #import "CLDLogger.h"
 #import "CLDGlassPlate.h"
 
-static BOOL CLDChatLookOn(void) { return ![[CLDSettings.shared objectForKey:@"inbox.m3"] isEqual:@NO]; }
+static BOOL CLDChatLookOn(void) {
+    CLDDesign design=CLDTheme.shared.design;
+    if(design==CLDDesignNothing || design==CLDDesignExpressive)return YES;
+    return ![[CLDSettings.shared objectForKey:@"inbox.m3"] isEqual:@NO]; }
 static const void *kSavedKey = &kSavedKey;
 static const void *kMaskKey = &kMaskKey;   // our corner mask of a header button
 static const CGFloat kHeadPlate = 38;      // 2.1.48: the header buttons' plates, a little under TikTok's 44-46 pt buttons
@@ -119,6 +122,87 @@ static BOOL CLDHoldsPicture(UIView *v, int depth) {
     }
     return NO;
 }
+// Decorate only the text plate. TikTok retains message rendering, attachments,
+// spoiler masks, attributed links, reactions and all hit targets.
+static char utTextPlate,utPlateOwner;
+static void UTRestoreTextPlate(UIView *cell){
+    UIView *plate=objc_getAssociatedObject(cell,&utTextPlate);
+    if(!plate)return;
+    NSArray *state=objc_getAssociatedObject(plate,&utPlateOwner);
+    if(state && [plate isDescendantOfView:cell]){
+        if([plate.backgroundColor isEqual:state[0]])plate.backgroundColor=state[1]==NSNull.null?nil:state[1];
+        plate.layer.cornerRadius=[state[2] doubleValue];
+        plate.layer.maskedCorners=[state[3] unsignedIntegerValue];
+        plate.layer.borderWidth=[state[4] doubleValue];
+        plate.layer.borderColor=state[5]==NSNull.null?nil:((UIColor *)state[5]).CGColor;
+    }
+    objc_setAssociatedObject(plate,&utPlateOwner,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(cell,&utTextPlate,nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static void UTStyleTextMessage(UIView *cell){
+    if(!cell.window)return;
+    CLDTheme *theme=CLDTheme.shared;
+    BOOL mono=theme.design==CLDDesignNothing;
+    if(!mono && theme.design!=CLDDesignExpressive){UTRestoreTextPlate(cell);return;}
+    CGFloat width=cell.window.bounds.size.width;
+    UIView *body=nil,*plate=nil;UIColor *ink=nil;
+    CGFloat best=0;
+    NSMutableArray *q=[NSMutableArray arrayWithObject:cell];
+    for(NSUInteger i=0;i<q.count && i<100;i++){
+        UIView *v=q[i];
+        if(v.hidden || v.alpha<.05)continue;
+        NSString *name=NSStringFromClass(v.class);
+        if([name containsString:@"Quote"] || [name containsString:@"Reaction"] ||
+           [name containsString:@"Accessory"] || [name containsString:@"UnderBubble"] ||
+           [name containsString:@"AboveBubble"] || [name containsString:@"Translation"])continue;
+        if([v isKindOfClass:UILabel.class] || [v isKindOfClass:UITextView.class]){
+            UILabel *label=(UILabel *)v;
+            CGFloat score=v.bounds.size.width*v.bounds.size.height;
+            if(label.text.length && label.font.pointSize>=13 && score>best){
+                best=score;body=v;
+                ink=label.attributedText.length?[label.attributedText attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:nil]:nil;
+                if(![ink isKindOfClass:UIColor.class])ink=label.textColor;
+            }
+        }else [q addObjectsFromArray:v.subviews];
+    }
+    for(UIView *v=body;v && v!=cell && [v isDescendantOfView:cell];v=v.superview){
+        if(v.bounds.size.width>width*.90)break;
+        if(v.bounds.size.height>=27 && v.bounds.size.width>=30 &&
+           ((v.backgroundColor && CGColorGetAlpha(v.backgroundColor.CGColor)>.1) ||
+            [NSStringFromClass(v.class) containsString:@"Bubble"])){plate=v;break;}
+    }
+    UIView *old=objc_getAssociatedObject(cell,&utTextPlate);
+    if(old && old!=plate)UTRestoreTextPlate(cell);
+    if(!plate || !ink || plate.layer.mask || CLDHoldsPicture(plate,3)){
+        if(old)UTRestoreTextPlate(cell);
+        return;
+    }
+    CGRect rect=[plate convertRect:plate.bounds toView:cell.window];
+    BOOL sent=CGRectGetMidX(rect)>width*.5;
+    CGFloat r=0,g=0,b=0,a=1;
+    if(![[ink resolvedColorWithTraitCollection:cell.traitCollection] getRed:&r green:&g blue:&b alpha:&a])return;
+    BOOL lightInk=.299*r+.587*g+.114*b>.55;
+    CGFloat base=lightInk?(sent?.205:.135):(sent?.855:.937);
+    CGFloat mix=mono?0:(sent?(lightInk?.23:.32):.065);
+    [theme.accentBright getRed:&r green:&g blue:&b alpha:&a];
+    UIColor *fill=[UIColor colorWithRed:base+(r-base)*mix green:base+(g-base)*mix blue:base+(b-base)*mix alpha:1];
+    NSArray *saved=objc_getAssociatedObject(plate,&utPlateOwner);
+    if(!saved || ![plate.backgroundColor isEqual:saved[0]]){
+        UIColor *border=plate.layer.borderColor?[UIColor colorWithCGColor:plate.layer.borderColor]:nil;
+        saved=@[fill,plate.backgroundColor?:(id)NSNull.null,@(plate.layer.cornerRadius),@(plate.layer.maskedCorners),@(plate.layer.borderWidth),border?:(id)NSNull.null];
+    }else if(![saved[0] isEqual:fill]){
+        NSMutableArray *updated=[saved mutableCopy];updated[0]=fill;saved=updated;
+    }
+    objc_setAssociatedObject(plate,&utPlateOwner,saved,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(cell,&utTextPlate,plate,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if(![plate.backgroundColor isEqual:fill])plate.backgroundColor=fill;
+    plate.layer.cornerRadius=MIN(plate.bounds.size.height*.5,mono?13:24);
+    plate.layer.maskedCorners=kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner|
+        (mono?(kCALayerMinXMaxYCorner|kCALayerMaxXMaxYCorner):(sent?kCALayerMinXMaxYCorner:kCALayerMaxXMaxYCorner));
+    plate.layer.borderWidth=mono?.65:0;
+    plate.layer.borderColor=[ink colorWithAlphaComponent:.15].CGColor;
+}
+
 static void CLDChatLookApply(UIViewController *vc) {
     UIView *root = vc.view;
     if (!root.window) return;
@@ -131,7 +215,9 @@ static void CLDChatLookApply(UIViewController *vc) {
     UIColor *tonal = [UIColor colorWithRed:sv + (ar - sv) * mixA green:sv + (ag - sv) * mixA blue:sv + (ab - sv) * mixA alpha:0.97];
     // the reference's chat: the back button, the input and the round buttons by it on a neutral surface, call · menu in the accent
     UIColor *plain = dark ? [UIColor colorWithWhite:0.16 alpha:0.96] : [UIColor colorWithWhite:0.93 alpha:0.97];
-    if(t.design==CLDDesignTikTok)plain=tonal;
+    BOOL mono=t.design==CLDDesignNothing;
+    if(mono)tonal=plain;
+    if(t.design==CLDDesignExpressive)plain=[UIColor colorWithRed:sv+(ar-sv)*.115 green:sv+(ag-sv)*.115 blue:sv+(ab-sv)*.115 alpha:1];
     BOOL glass = t.design == CLDDesignGlass;
     // 2.1.6 (owner: «новый вид чатов делает обои в чатах чёрными, хотя должен менять только интерфейс»): the page itself
     // (and with it the chat's wallpaper) is left alone; only the input, the header's buttons and the bubbles change.
@@ -149,6 +235,9 @@ static void CLDChatLookApply(UIViewController *vc) {
         if (v.hidden || v.alpha < 0.01) continue;
         CGRect f = [v convertRect:v.bounds toView:root];
         NSString *cls = NSStringFromClass(v.class);
+        if([v isKindOfClass:NSClassFromString(@"AWEIMTextMessageCellView")]){
+            UTStyleTextMessage(v);continue;
+        }
         // the text input's capsule at the bottom
         if (!inList && ([v isKindOfClass:UITextView.class] || [v isKindOfClass:UITextField.class]) && CGRectGetMinY(f) > H * 0.6) {
             UIView *box = v;
@@ -158,6 +247,11 @@ static void CLDChatLookApply(UIViewController *vc) {
             }
             CGFloat br = MIN(box.bounds.size.height / 2, 26);
             CLDRestyle(box, glass ? UIColor.clearColor : plain, br);
+            if(mono || t.design==CLDDesignExpressive){
+                box.layer.borderWidth=mono?.8:0;
+                box.layer.borderColor=[t.textPrimary colorWithAlphaComponent:.2].CGColor;
+                v.tintColor=mono?t.nothingRed:t.accentBright;
+            }
             CLDChatGlass(box, glass, box.bounds, nil, br, !dark);
             inputBox = box;
             continue;
@@ -210,6 +304,10 @@ static void CLDChatLookApply(UIViewController *vc) {
         CGFloat inV = MAX(0, (v.bounds.size.height - kHeadPlate) / 2), inH = MIN(2.5, inV);
         CGRect r = CGRectInset(v.bounds, inH, inV);
         CGFloat big = MIN(r.size.width, r.size.height) / 2, small = 5;
+        if(mono){
+            joinL=joinR=NO;
+            r=CGRectMake(CGRectGetMidX(r)-big,CGRectGetMidY(r)-big,big*2,big*2);
+        }
         CGFloat tl = joinL ? small : big, tr = joinR ? small : big;
         if (glass) {
             CLDRestyle(v, UIColor.clearColor, 0);
@@ -241,12 +339,20 @@ static void CLDChatLookApply(UIViewController *vc) {
         if (inputBox && [v isDescendantOfView:inputBox]) continue;   // the mic inside the input stays plain
         CLDClearPlates(v);
         CGFloat rr = MIN(v.bounds.size.width, v.bounds.size.height) / 2;
-        CLDRestyle(v, glass ? UIColor.clearColor : plain, rr);
+        NSString *action=v.accessibilityLabel.lowercaseString;
+        BOOL send=[action containsString:@"отправить"] || [action isEqual:@"send"] || [NSStringFromClass(v.class) containsString:@"SendButton"];
+        UIColor *color=mono?plain:tonal;
+        if(send && (mono || t.design==CLDDesignExpressive))continue;
+        CLDRestyle(v, glass ? UIColor.clearColor : color, rr);
         CLDChatGlass(v, glass, v.bounds, nil, rr, !dark);
     }
     for (UIView *c in chips) {
         UIView *cv = ((UICollectionViewCell *)c).contentView;
-        CLDRestyle(cv, glass ? UIColor.clearColor : plain, MIN(14, cv.bounds.size.height / 2));
+        CLDRestyle(cv, glass ? UIColor.clearColor : plain, MIN(mono?24:12, cv.bounds.size.height / 2));
+        if(mono || t.design==CLDDesignExpressive){
+            cv.layer.borderWidth=mono?.6:1;
+            cv.layer.borderColor=[(mono?t.textPrimary:t.accentBright) colorWithAlphaComponent:mono?.19:.36].CGColor;
+        }
         CLDChatGlass(cv, glass, cv.bounds, nil, MIN(14, cv.bounds.size.height / 2), !dark);
         cv.layer.masksToBounds = YES;
     }
@@ -361,11 +467,115 @@ static void CLDChatLookPass(UIViewController *vc) {
 }
 %end
 
+// This decoration never owns the tap, menu, enabled state or accessibility action.
+@interface UTSendFace : UIView
+@property(nonatomic) BOOL dots;
+@property(nonatomic,strong) UIColor *ink;
+@end
+@implementation UTSendFace
+- (void)drawRect:(CGRect)rect {
+    [_ink setFill];
+    CGFloat size=MIN(self.bounds.size.width,self.bounds.size.height);
+    CGContextRef ctx=UIGraphicsGetCurrentContext();
+    CGContextTranslateCTM(ctx,CGRectGetMidX(self.bounds)-size/2,CGRectGetMidY(self.bounds)-size/2);
+    CGContextScaleCTM(ctx,size/40,size/40);
+    if(_dots){
+        const unsigned short rows[]={16,56,84,146,273,16,16,16,16};
+        for(int y=0;y<9;y++)for(int x=0;x<9;x++)if(rows[y]&(1<<x))
+            CGContextFillEllipseInRect(ctx,CGRectMake(9+x*2.5,9+y*2.5,2.1,2.1));
+    }else{
+        UIBezierPath *path=[UIBezierPath bezierPath];
+        [path moveToPoint:CGPointMake(10,11)];
+        [path addQuadCurveToPoint:CGPointMake(12,10) controlPoint:CGPointMake(10,9)];
+        [path addLineToPoint:CGPointMake(31,19)];
+        [path addQuadCurveToPoint:CGPointMake(31,21) controlPoint:CGPointMake(33,20)];
+        [path addLineToPoint:CGPointMake(12,30)];
+        [path addQuadCurveToPoint:CGPointMake(10,29) controlPoint:CGPointMake(10,31)];
+        [path addLineToPoint:CGPointMake(12,22)];[path addLineToPoint:CGPointMake(23,20)];
+        [path addLineToPoint:CGPointMake(12,18)];[path closePath];[path fill];
+    }
+}
+@end
+static char utSendFaceKey;
+static BOOL UTIsSendButton(UIControl *button){
+    NSString *title=(button.accessibilityLabel ?: @"").lowercaseString;
+    if([@[@"отправить",@"отправить сообщение",@"send",@"send message",@"надіслати",@"адправіць",@"жіберу"] containsObject:title])return YES;
+    NSString *key=button.accessibilityIdentifier.lowercaseString;
+    if([key containsString:@"sendbutton"] || [key containsString:@"send_button"] ||
+       [NSStringFromClass(button.class) containsString:@"SendButton"])return YES;
+    if(title.length)return NO;
+    for(id target in button.allTargets){
+        for(NSString *action in [button actionsForTarget:target forControlEvent:UIControlEventTouchUpInside]){
+            NSString *a=action.lowercaseString;
+            if([a containsString:@"sendbutton"] || [a containsString:@"sendmessage"] || [a containsString:@"sendtext"])return YES;
+        }
+    }
+    return NO;
+}
+static void UTRefreshSendButton(UIView *root){
+    CLDTheme *theme=CLDTheme.shared;
+    BOOL mono=theme.design==CLDDesignNothing,active=mono || theme.design==CLDDesignExpressive;
+    NSMutableArray *q=[NSMutableArray arrayWithObject:root];
+    for(NSUInteger i=0;i<q.count && i<180;i++){
+        UIView *v=q[i];
+        if([v isKindOfClass:UTSendFace.class] || [v isKindOfClass:UITextView.class] ||
+           [v isKindOfClass:UICollectionView.class] || [v isKindOfClass:UITableView.class])continue;
+        [q addObjectsFromArray:v.subviews];
+        if(![v isKindOfClass:UIControl.class])continue;
+        UIControl *button=(UIControl *)v;
+        UTSendFace *face=objc_getAssociatedObject(v,&utSendFaceKey);
+        CGFloat side=MIN(v.bounds.size.width,v.bounds.size.height);
+        if(!active || side<22 || side>64 || v.bounds.size.width>78 || !UTIsSendButton(button)){
+            if(face){[face removeFromSuperview];objc_setAssociatedObject(v,&utSendFaceKey,nil,OBJC_ASSOCIATION_ASSIGN);}
+            continue;
+        }
+        if(!face){
+            face=[UTSendFace new];face.userInteractionEnabled=NO;face.accessibilityElementsHidden=YES;
+            face.contentMode=UIViewContentModeRedraw;face.opaque=NO;
+            objc_setAssociatedObject(v,&utSendFaceKey,face,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if(face.superview!=v)[v addSubview:face];
+        if(v.subviews.lastObject!=face)[v bringSubviewToFront:face];
+        face.frame=CGRectMake(CGRectGetMidX(v.bounds)-side*.5,CGRectGetMidY(v.bounds)-side*.5,side,side);
+        face.layer.cornerRadius=side*(mono?.5:.36);face.clipsToBounds=YES;
+        BOOL accent=[CLDSettings.shared boolForKey:@"chat.sendAccent"];
+        UIColor *fill=accent?theme.accentBright:(mono?theme.nothingRed:theme.accentPillBg);
+        if(!button.enabled)fill=theme.surface2;
+        CGFloat r=0,g=0,b=0,a=1;
+        [[fill resolvedColorWithTraitCollection:v.traitCollection] getRed:&r green:&g blue:&b alpha:&a];
+        UIColor *ink=.299*r+.587*g+.114*b>.55?UIColor.blackColor:UIColor.whiteColor;
+        if(!button.enabled)ink=theme.textMuted;
+        if(face.dots!=mono || ![face.ink isEqual:ink]){
+            face.dots=mono;face.ink=ink;[face setNeedsDisplay];
+        }
+        if(![face.backgroundColor isEqual:fill])face.backgroundColor=fill;
+    }
+}
+
 %group ChatInput
 %hook _TtC17TikTokIMImplSwift23ChatInputViewController
 - (void)viewDidLayoutSubviews {
     %orig;
     if (CLDChatLookOn()) CLDChatLookPass((UIViewController *)self);
+    UTRefreshSendButton(((UIViewController *)self).view);
+}
+%end
+%end
+
+%group UTTextCells
+%hook AWEIMTextMessageCellView
+- (void)layoutSubviews {
+    %orig;
+    UTStyleTextMessage((UIView *)self);
+}
+%end
+%end
+
+%group UTReuseTextCells
+%hook AWEIMTextMessageCellView
+- (void)prepareForReuse {
+    UTRestoreTextPlate((UIView *)self);
+    %orig;
 }
 %end
 %end
@@ -373,6 +583,11 @@ static void CLDChatLookPass(UIViewController *vc) {
 BOOL CLDModDisabled(void);
 %ctor {
     if (CLDModDisabled()) return;
+    Class text=NSClassFromString(@"AWEIMTextMessageCellView");
+    if([text isSubclassOfClass:UIView.class]){
+        %init(UTTextCells);
+        if([text instancesRespondToSelector:@selector(prepareForReuse)]){ %init(UTReuseTextCells); }
+    }
     if (objc_getClass("AWEIMMessageListViewController")) %init;
     if (objc_getClass("_TtC17TikTokIMImplSwift23ChatInputViewController")) %init(ChatInput);
 }

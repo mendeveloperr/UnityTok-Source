@@ -15,8 +15,8 @@ static inline CGFloat UTCornerRadius(CGFloat standard) {
 // 0.85 design systems (design.style, owner: «две альтернативы Material 3»). Only the LOOK changes: every
 // control keeps its frame, hit area and action whatever the style.
 typedef NS_ENUM(NSInteger, CLDDesign) {
-    CLDDesignTikTok = 3,
-    CLDDesignMaterial = 0,   // Material 3 — tonal accent surfaces (the look up to 0.84)
+    CLDDesignExpressive = 3,
+    CLDDesignWinter = 4,
     CLDDesignGlass    = 1,   // Liquid Glass — Apple's glass (UIGlassEffect on iOS 26+, a live material before)
     CLDDesignNothing  = 2,   // Nothing UI — monochrome, dot-matrix type, hairlines, crisp motion
 };

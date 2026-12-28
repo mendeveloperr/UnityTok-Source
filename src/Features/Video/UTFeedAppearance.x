@@ -29,6 +29,12 @@ static void UTRestoreFeed(void) {
     gCleanDimmed = NO;
 }
 
+extern BOOL UTManualScreenActive(void);
+void UTResetIdleOpacity(void) {
+    UTRestoreFeed();
+    gLastFeedTouch = CACurrentMediaTime();
+}
+
 void UTFeedIdleTick(UIView *feed, UIView *progress, BOOL covered) {
     if (feed != gCleanFeed) {
         UTRestoreFeed();
@@ -36,7 +42,7 @@ void UTFeedIdleTick(UIView *feed, UIView *progress, BOOL covered) {
         gLastFeedTouch = CACurrentMediaTime();
     }
     CLDSettings *settings = CLDSettings.shared;
-    if (!feed.window || covered || ![settings boolForKey:@"feed.cleanScreen"]) {
+    if (UTManualScreenActive() || !feed.window || covered || ![settings boolForKey:@"feed.cleanScreen"]) {
         UTRestoreFeed();
         gLastFeedTouch = CACurrentMediaTime();
         return;

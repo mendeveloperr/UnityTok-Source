@@ -73,39 +73,182 @@ static NSMutableSet<NSString *> *gSent;    // comment ids already sent this pane
 static NSMutableArray *gQueue;
 static BOOL gFlushScheduled;
 
-static BOOL CLDTranslatorUsable(id t, SEL sel) {
-    if (![t respondsToSelector:sel]) return NO;
-    NSMethodSignature *sig = [t methodSignatureForSelector:sel];
-    if (sig.numberOfArguments != 6) return NO;
-    const char *a = [sig getArgumentTypeAtIndex:2], *b = [sig getArgumentTypeAtIndex:3],
-               *c = [sig getArgumentTypeAtIndex:4], *d = [sig getArgumentTypeAtIndex:5];
-    return a[0] == '@' && (b[0] == 'B' || b[0] == 'c') && (c[0] == 'B' || c[0] == 'c') && d[0] == '@';
+static SEL UTSingleCommentAction(void){
+    return NSSelectorFromString(@"updateTranslationForSingleComment:referString:extraParams:");
+}
+static BOOL CLDTranslatorUsable(id t, SEL action) {
+    if(![t respondsToSelector:action])return NO;
+    NSMethodSignature *sig=[t methodSignatureForSelector:action];
+    if(sig.numberOfArguments!=5 || sig.methodReturnType[0]!='v')return NO;
+    for(NSUInteger i=2;i<5;i++)if([sig getArgumentTypeAtIndex:i][0]!='@')return NO;
+    return YES;
+}
+static id UTTranslationTarget(id panel){
+    id current=CLDKV(panel,@"translationController");
+    return CLDTranslatorUsable(current,UTSingleCommentAction())?current:nil;
+}
+static NSMapTable<NSString *,UIView *> *utCommentCells;
+static NSMutableSet<NSString *> *utRequestedIDs;
+static __weak UIView *utTranslationScope;
+static NSUInteger utTranslationSession;
+static NSMutableSet<NSString *> *utDisplayedIDs;
+static BOOL utTranslationStarted;
+static void UnityTokCancelBatch(void);
+// Keep the controller that passed the tap-time checks until cancellation.
+// UIKit can replace the panel header before the first delayed batch runs.
+static id utSessionTranslator;
+static __weak UIWindow *utTranslationWindow;
+static BOOL utGathering;
+static UIView *UTResolveTranslationScope(UIView *header, UIWindow *window){
+    if(!window)return nil;
+    UIView *scope=header;
+    if(scope.window!=window)return window;
+    for(UIView *v=scope;v && v!=window;v=v.superview){
+        NSString *name=NSStringFromClass(v.class);
+        if([name containsString:@"CommentPanel"] && ![name containsString:@"Header"] &&
+           ![name containsString:@"Title"] && CGRectGetHeight(v.bounds)>120)return v;
+    }
+    return window;
+}
+static void CLDFlushTranslate(void);
+static void UTBeginTranslationQueue(void){
+    utGathering=NO;
+    if(gQueue.count)CLDFlushTranslate();
 }
 
+static NSString *UTCommentID(id comment){
+    id key=CLDKV(comment,@"commentID") ?: CLDKV(comment,@"commentId") ?: CLDKV(comment,@"cid");
+    return [key isKindOfClass:NSString.class] || [key isKindOfClass:NSNumber.class] ? [key description] : nil;
+}
+static NSInteger UTTranslatedCount(id translator){
+    SEL count=NSSelectorFromString(@"numberOfTranslatedComments");
+    @try {
+        if([translator respondsToSelector:count])return ((NSInteger(*)(id,SEL))objc_msgSend)(translator,count);
+    } @catch(__unused NSException *e){}
+    return -1;
+}
+static void UTTranslationFailed(NSString *reason){
+    UnityTokCancelBatch();
+    SEL style=NSSelectorFromString(@"cldRestyle");
+    if([unityTokTranslateControl respondsToSelector:style])
+        ((void(*)(id,SEL))objc_msgSend)(unityTokTranslateControl,style);
+    CLDToast(reason);
+}
+static void UTRememberCommentCell(UIView *cell,id model){
+    if(!gTranslateAll || !cell.window || ![cell isDescendantOfView:utTranslationScope])return;
+    NSString *cid=UTCommentID(model);
+    if(cid.length)[utCommentCells setObject:cell forKey:cid];
+}
+static BOOL UTRequestCommentTranslation(id translator,id model){
+    NSString *cid=UTCommentID(model);
+    if(!cid.length)return NO;
+    SEL already=NSSelectorFromString(@"isInlineAutomaticTranslationDisplayedForCommentID:");
+    if([translator respondsToSelector:already] && ((BOOL(*)(id,SEL,id))objc_msgSend)(translator,already,cid)){
+        [utDisplayedIDs addObject:cid];
+        return NO;
+    }
+    UIView *cell=[utCommentCells objectForKey:cid];
+    SEL tap=NSSelectorFromString(@"didTapTranslateButton");
+    if(cell.window && [cell isDescendantOfView:utTranslationScope] &&
+       [cell respondsToSelector:tap] && [UTCommentID(CLDKV(cell,@"commentModel")) isEqual:cid]){
+        ((void(*)(id,SEL))objc_msgSend)(cell,tap);
+    }else{
+        ((void(*)(id,SEL,id,id,id))objc_msgSend)(translator,UTSingleCommentAction(),model,@"comment_panel",@{});
+    }
+    return YES;
+}
 static void CLDFlushTranslate(void) {
     gFlushScheduled = NO;
-    id t = gTranslator;
-    SEL sel = NSSelectorFromString(@"_translateComments:skipRefresh:forceTranslate:extraParams:");
-    if (!UnityTokTranslateEnabled() || !gTranslateAll || !gQueue.count || !CLDTranslatorUsable(t, sel)) { [gQueue removeAllObjects]; return; }
-    NSArray *batch = [gQueue copy];
-    [gQueue removeAllObjects];
+    if(!gTranslateAll || !gQueue.count)return;
+    if(!UnityTokTranslateEnabled()){ UnityTokCancelBatch(); return; }
+    UIWindow *window=utTranslationWindow;
+    if(!window || window.hidden){UnityTokCancelBatch();return;}
+    if(utTranslationScope!=window && utTranslationScope.window!=window)
+        utTranslationScope=UTResolveTranslationScope(unityTokTranslateControl,window);
+    id t=utSessionTranslator;
+    if(!CLDTranslatorUsable(t,UTSingleCommentAction())){
+        t=UTTranslationTarget(unityTokCommentPanel);
+        if(!t){UTTranslationFailed(@"TikTok закрыл переводчик комментариев");return;}
+        utSessionTranslator=t;
+        gTranslator=t;
+    }
+    NSUInteger session=utTranslationSession;
+    NSInteger before=UTTranslatedCount(t);
+    NSUInteger n=MIN((NSUInteger)16,gQueue.count);
+    NSArray *batch=[gQueue subarrayWithRange:NSMakeRange(0,n)];
+    [gQueue removeObjectsInRange:NSMakeRange(0,n)];
+    NSMutableArray *rest=[NSMutableArray array];
+    NSMutableSet *ids=[NSMutableSet set];
+    SEL group=NSSelectorFromString(@"updateTranslationForComments:referString:extraParams:");
+    BOOL grouped=CLDTranslatorUsable(t,group);
     @try {
-        ((void (*)(id, SEL, id, BOOL, BOOL, id))objc_msgSend)(t, sel, batch, NO, YES, nil);
-        CLDLog(@"translate-all: sent %lu comments", (unsigned long)batch.count);
-    } @catch (NSException *e) { CLDLog(@"translate-all failed: %@", e.reason); }
+        for(id model in batch){
+            NSString *cid=UTCommentID(model);
+            if(!cid.length)continue;
+            if(grouped && ![utCommentCells objectForKey:cid]){
+                [rest addObject:model];
+            }else if(UTRequestCommentTranslation(t,model)){
+                [ids addObject:cid];
+            }
+            if(session!=utTranslationSession)return;
+        }
+        if(rest.count){
+            ((void(*)(id,SEL,id,id,id))objc_msgSend)(t,group,rest,@"comment_panel",@{});
+            for(id model in rest)[ids addObject:UTCommentID(model)];
+        }
+    } @catch(__unused NSException *e){UTTranslationFailed(@"Не удалось запустить перевод TikTok");return;}
+    if(session!=utTranslationSession)return;
+    [utRequestedIDs unionSet:ids];
+    if(gQueue.count && !gFlushScheduled){
+        gFlushScheduled=YES;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,450*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+            if(session==utTranslationSession)CLDFlushTranslate();
+        });
+    }
+    if(!ids.count){
+        if(!gQueue.count && !utTranslationStarted){
+            UTTranslationFailed(@"Комментарии уже переведены в TikTok");
+        }
+        return;
+    }
+    if(!utTranslationStarted){utTranslationStarted=YES;CLDToast(@"Перевожу комментарии…");}
+    __weak id translator=t;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        if(!gTranslateAll || session!=utTranslationSession || translator!=gTranslator || [utDisplayedIDs intersectsSet:ids])return;
+        if(UTTranslatedCount(translator)>before){
+            SEL refresh=NSSelectorFromString(@"_reloadTableViewWithCommentIDs:");
+            id panel=unityTokCommentPanel;
+            @try {
+                if(translator && UTTranslationTarget(panel)==translator && [panel respondsToSelector:refresh])
+                    ((void(*)(id,SEL,id))objc_msgSend)(panel,refresh,ids.allObjects);
+            } @catch(__unused NSException *e){}
+            return;
+        }
+        if(!utDisplayedIDs.count)UTTranslationFailed(@"TikTok не вернул перевод за 8 секунд");
+        else CLDToast(@"Часть комментариев без перевода");
+    });
 }
 
 static void CLDQueueComment(id comment) {
     if (!gTranslateAll || !comment || !UnityTokTranslateEnabled()) return;
-    NSString *cid = [CLDKV(comment, @"commentID") description] ?: [CLDKV(comment, @"cid") description];
+    if(![comment isKindOfClass:NSClassFromString(@"AWECommentModel")])comment=CLDKV(comment,@"commentModel")?:CLDKV(comment,@"comment");
+    if(![comment isKindOfClass:NSClassFromString(@"AWECommentModel")])return;
+    NSString *cid = UTCommentID(comment);
     if (!cid.length || [gSent containsObject:cid]) return;
     if (!gSent) gSent = [NSMutableSet set];
     if (!gQueue) gQueue = [NSMutableArray array];
     [gSent addObject:cid];
     [gQueue addObject:comment];
-    if (gFlushScheduled) return;
+    for(NSString *key in @[@"replyComments",@"subComments"]){
+        id replies=CLDKV(comment,key);
+        if([replies isKindOfClass:NSArray.class])for(id reply in replies)CLDQueueComment(reply);
+    }
+    if (gFlushScheduled || utGathering) return;
     gFlushScheduled = YES;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ CLDFlushTranslate(); });
+    NSUInteger session=utTranslationSession;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,120*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if(session==utTranslationSession)CLDFlushTranslate();
+    });
 }
 
 // Comment rows of both kinds: the Swift TTKCommentItemView (`comment`) and the older
@@ -122,7 +265,7 @@ static id CLDCommentOfRow(UIView *v) {
 
 static void CLDCollectComments(UIView *v, int depth) {
     id c = CLDCommentOfRow(v);
-    if (c) { if (c != NSNull.null) CLDQueueComment(c); return; }
+    if (c) { if (c != NSNull.null) { UTRememberCommentCell(v,c); CLDQueueComment(c); } return; }
     if (depth <= 0) return;
     for (UIView *s in v.subviews) CLDCollectComments(s, depth - 1);
 }
@@ -145,53 +288,70 @@ static id CLDFindTranslator(UIView *root, int depth) {
 }
 
 %hook AWECommentsTranslationController
+- (void)translatedTextDidDisplayOnUIForCommentID:(id)key {
+    %orig;
+    if(NSThread.isMainThread && self==gTranslator && gTranslateAll && [gSent containsObject:[key description]])
+        [utDisplayedIDs addObject:[key description]];
+}
 - (id)initWithCommentPanelStyle:(NSInteger)style referString:(id)refer awemeModel:(id)aweme {
     id r = %orig;
-    [gQueue removeAllObjects];
-    gTranslator = r;
-    gTranslateAll = NO;
-    [gSent removeAllObjects];
+    if(!gTranslateAll)gTranslator = r;
     return r;
 }
 - (id)initWithCommentPanelStyle:(NSInteger)style referString:(id)refer {
     id r = %orig;
-    [gQueue removeAllObjects];
-    gTranslator = r;
-    gTranslateAll = NO;
-    [gSent removeAllObjects];
+    if(!gTranslateAll)gTranslator = r;
     return r;
 }
 %end
 
 static void UnityTokQueueList(id list) {
     if(!gTranslateAll || ![list isKindOfClass:NSArray.class])return;
-    Class cls=NSClassFromString(@"AWECommentModel");
-    for(id item in list)if([item isKindOfClass:cls])CLDQueueComment(item);
+    for(id item in list)CLDQueueComment(item);
 }
 static void UnityTokQueuePanel(id panel){
-    if(!gTranslateAll || !panel || CLDKV(panel,@"translationController")!=gTranslator)return;
-    id manager=CLDKV(panel,@"listManager");
-    for(NSString *key in @[@"comments",@"dataSource",@"items",@"commentList",@"dataArray"])
-        UnityTokQueueList(CLDKV(manager,key));
+    if(!gTranslateAll || !panel || (UTTranslationTarget(panel) && UTTranslationTarget(panel)!=gTranslator))return;
+    for(NSString *service in @[@"listManager",@"commentListService",@"dataService"]){
+        id manager=CLDKV(panel,service);
+        for(NSString *key in @[@"comments",@"dataSource",@"items",@"commentList",@"dataArray",@"subComments"])
+            UnityTokQueueList(CLDKV(manager,key));
+    }
     UnityTokQueueList(CLDKV(panel,@"commentsToUpdateTranslation"));
     UnityTokQueueList(CLDKV(panel,@"_subComments"));
 }
 static void UnityTokCancelBatch(void){
+    utTranslationSession++;
+    utTranslationStarted=NO;
+    utDisplayedIDs=nil;
+    gFlushScheduled=NO;
     gTranslateAll=NO;
     [gQueue removeAllObjects];
     SEL show=NSSelectorFromString(@"_showOriginalContentForCommentIDs:skipRefresh:");
-    id translator=gTranslator;
-    if(gSent.count && [translator respondsToSelector:show]){
-        @try { ((void(*)(id,SEL,id,BOOL))objc_msgSend)(translator,show,gSent.allObjects,NO); }
+    id translator=utSessionTranslator;
+    utSessionTranslator=nil;
+    utTranslationWindow=nil;
+    utGathering=NO;
+    if(utRequestedIDs.count && [translator respondsToSelector:show]){
+        @try { ((void(*)(id,SEL,id,BOOL))objc_msgSend)(translator,show,utRequestedIDs.allObjects,NO); }
         @catch(__unused NSException *e){}
     }
     [gSent removeAllObjects];
+    utRequestedIDs=nil;utCommentCells=nil;utTranslationScope=nil;
     unityTokTranslateControl.selected=NO;
 }
 %hook TTKCommentTranslationComponent
-- (void)componentMount { %orig; unityTokCommentPanel=self; }
+- (void)componentMount {
+    %orig;
+    if(gTranslateAll && unityTokCommentPanel!=self)UnityTokCancelBatch();
+    unityTokCommentPanel=self;
+}
+- (void)commmentsTranslationRequestFailed:(id)error {
+    %orig;
+    if(NSThread.isMainThread && self==unityTokCommentPanel && gTranslateAll && utTranslationStarted && !utDisplayedIDs.count)
+        UTTranslationFailed(@"TikTok не смог перевести комментарии");
+}
 - (void)componentUnmount {
-    if(unityTokCommentPanel==self){UnityTokCancelBatch();unityTokCommentPanel=nil;}
+    if(unityTokCommentPanel==self){UnityTokCancelBatch();unityTokCommentPanel=nil;gTranslator=nil;}
     %orig;
 }
 - (void)dataDidFinishLoadMore:(id)data error:(id)error {
@@ -229,15 +389,27 @@ static CGAffineTransform CLDTranslateBase(void) { return CGAffineTransformMakeTr
     [[UISelectionFeedbackGenerator new] selectionChanged];
     if(!UnityTokTranslateEnabled())return;
     if(gTranslateAll){UnityTokCancelBatch();[self cldRestyle];CLDToast(@"Показаны оригиналы");return;}
-    id t=CLDFindTranslator(self.window,40) ?: CLDKV(unityTokCommentPanel,@"translationController") ?: gTranslator;
+    UIWindow *window=self.window;
+    if(!window)return;
+    UIView *scope=UTResolveTranslationScope(self,window);
+    id t=UTTranslationTarget(unityTokCommentPanel) ?: CLDFindTranslator(scope,40) ?: gTranslator;
     gTranslator=t;
-    BOOL usable = CLDTranslatorUsable(t, NSSelectorFromString(@"_translateComments:skipRefresh:forceTranslate:extraParams:"));
+    BOOL usable = CLDTranslatorUsable(t,UTSingleCommentAction());
     CLDLog(@"translate-all: tap, translator=%@ usable=%d", t ? NSStringFromClass([t class]) : @"нет", usable);
     if (!usable) {
         CLDToast(@"Перевод недоступен в этой версии TikTok");
         return;
     }
-    gTranslateAll = !gTranslateAll;
+    unityTokTranslateControl=self;
+    utTranslationSession++;
+    utDisplayedIDs=[NSMutableSet set];
+    utRequestedIDs=[NSMutableSet set];
+    utCommentCells=[NSMapTable strongToWeakObjectsMapTable];
+    utSessionTranslator=t;
+    utTranslationWindow=window;
+    utTranslationScope=scope;
+    utGathering=YES;
+    gTranslateAll = YES;
     self.selected = gTranslateAll;
     [UIView animateWithDuration:0.12 animations:^{ self.transform = CGAffineTransformScale(CLDTranslateBase(), 0.86, 0.86); }
                      completion:^(__unused BOOL f) {
@@ -245,9 +417,10 @@ static CGAffineTransform CLDTranslateBase(void) { return CGAffineTransformMakeTr
                          animations:^{ self.transform = CLDTranslateBase(); [self cldRestyle]; } completion:nil];
     }];
     [gSent removeAllObjects];
+    CLDCollectComments(scope,40);
     UnityTokQueuePanel(unityTokCommentPanel);
-    CLDCollectComments(self.window,40);
-    CLDToast(@"Перевожу комментарии…");
+    if(!gQueue.count){UnityTokCancelBatch();[self cldRestyle];CLDToast(@"Дождись загрузки комментариев");return;}
+    UTBeginTranslationQueue();
 }
 @end
 
@@ -257,8 +430,16 @@ static const void *kTranslateBtnKey = &kTranslateBtnKey;
 - (void)didMoveToWindow {
     %orig;
     UIStackView *st = (UIStackView *)self;
-    if(!st.window)return;
     CLDTranslateButton *previous=objc_getAssociatedObject(st,kTranslateBtnKey);
+    if(!st.window){
+        if(previous && previous==unityTokTranslateControl && gTranslateAll){
+            NSUInteger session=utTranslationSession;
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(session==utTranslationSession && !unityTokTranslateControl.window)UnityTokCancelBatch();
+            });
+        }
+        return;
+    }
     if(previous){
         unityTokTranslateControl=previous;
         previous.hidden=!UnityTokTranslateEnabled();
@@ -344,7 +525,11 @@ static void CLDAttachSavers(UIView *root) {
 %hook AWECommentPanelBaseCell
 - (void)layoutSubviews {
     %orig;
-    @try { if (gTranslateAll) CLDQueueComment(CLDKV(self, @"commentModel")); } @catch (__unused NSException *e) {}
+    @try { if (gTranslateAll && [(UIView *)self isDescendantOfView:utTranslationScope]) {
+        id model=CLDKV(self,@"commentModel");
+        UTRememberCommentCell((UIView *)self,model);
+        CLDQueueComment(model);
+    } } @catch (__unused NSException *e) {}
     @try { CLDAttachSavers(((UITableViewCell *)self).contentView); } @catch (__unused NSException *e) {}
 }
 // «Длинные комментарии» (comments.expandAll, owner 0.42): TikTok asks here whether a comment
@@ -372,7 +557,10 @@ static void CLDAttachSavers(UIView *root) {
     @try {
         id comment = CLDKV(self, @"comment");
         CLDNoteAuthor(comment);
-        CLDQueueComment(comment);
+        if(gTranslateAll && [(UIView *)self isDescendantOfView:utTranslationScope]){
+            UTRememberCommentCell((UIView *)self,comment);
+            CLDQueueComment(comment);
+        }
         CLDAttachSavers((UIView *)self);
     } @catch (__unused NSException *e) {}
 }

@@ -1786,6 +1786,7 @@ void UTShapeNativePortrait(UIImageView *image,UIView *side){
 }
 
 // A copied portrait has no TikTok image-loader layout callbacks.
+void UTSpinProfileOutline(CALayer *ring) { CLDSpinOn(ring, ring); }
 void UTShapePortrait(UIImageView *v) {
     BOOL enabled=CLDActive();
     if(enabled && !objc_getAssociatedObject(v,kMaskKey)){

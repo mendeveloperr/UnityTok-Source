@@ -16,7 +16,9 @@
 @property (nonatomic, assign) long long expectedBytes;   // fallback when server omits length
 @property (nonatomic, assign) BOOL busy;
 @property (nonatomic, copy)   NSString *audioFileName;   // non-nil = this download is the sound
+@property (nonatomic, strong) NSMutableArray<NSString *> *audioFallbacks;
 @property (nonatomic, strong) NSMutableArray<NSString *> *videoFallbacks;   // 2.1.1: next URLs if a file has no sound
+@property (nonatomic, strong) NSURL *silentVideo;   // first valid video if no stream has audio
 @end
 
 // UIImageWriteToSavedPhotosAlbum with its answer.
@@ -125,7 +127,7 @@ static NSInteger CLDGearHeight(NSString *gear) {
                 NSString *gear = [m respondsToSelector:NSSelectorFromString(@"gearName")] ? [m valueForKey:@"gearName"] : nil;
                 NSInteger fps = [m respondsToSelector:NSSelectorFromString(@"fps")] ? [[m valueForKey:@"fps"] integerValue] : 0;
                 for (id u in list) if ([u isKindOfClass:NSString.class] && [u hasPrefix:@"http"]) {
-                    [rated addObject:@{ @"r": @([[m valueForKey:@"bitrate"] doubleValue]), @"u": u, @"h": @(CLDGearHeight(gear)), @"f": @(fps) }];
+                    [rated addObject:@{ @"r": @([[m valueForKey:@"bitrate"] doubleValue]), @"urls": list, @"h": @(CLDGearHeight(gear)), @"f": @(fps) }];
                     break;
                 }
             }
@@ -150,7 +152,9 @@ static NSInteger CLDGearHeight(NSString *gear) {
             if (rate == 1) return [@(fabs(ra - median)) compare:@(fabs(rb - median))];
             return [@(rb) compare:@(ra)];
         }];
-        for (NSDictionary *r in rated) [out addObject:r[@"u"]];
+        for (NSDictionary *r in rated)
+            for (id u in r[@"urls"])
+                if ([u isKindOfClass:NSString.class] && [u hasPrefix:@"http"]) [out addObject:u];
         if (rated.count) {
             NSDictionary *f = rated.firstObject;
             CLDLog(@"download: picked %ldp %ld fps %.0f kbps (res %ld fps %ld rate %ld)", (long)[f[@"h"] integerValue], (long)[f[@"f"] integerValue],
@@ -158,10 +162,15 @@ static NSInteger CLDGearHeight(NSString *gear) {
         }
         for (AWEURLModel *m in @[ v.downloadNoWatermarkURL ?: (id)NSNull.null, v.h264URL ?: (id)NSNull.null, v.playURL ?: (id)NSNull.null ]) {
             if ([m isKindOfClass:NSNull.class]) continue;
-            for (NSString *u in m.URLList) if ([u hasPrefix:@"http"]) { [out addObject:u]; break; }
+            for (id u in m.URLList) if ([u isKindOfClass:NSString.class] && [u hasPrefix:@"http"]) [out addObject:u];
         }
     } @catch (NSException *e) { CLDLog(@"resolve urls failed: %@", e.reason); }
-    return out.array;
+    NSMutableArray *valid = [NSMutableArray array];
+    for (NSString *candidate in out) {
+        NSURL *url = [NSURL URLWithString:candidate];
+        if (url.host.length && [@[@"http", @"https"] containsObject:url.scheme.lowercaseString]) [valid addObject:candidate];
+    }
+    return valid;
 }
 
 - (void)downloadVideoFromAweme:(AWEAwemeModel *)aweme {
@@ -170,21 +179,27 @@ static NSInteger CLDGearHeight(NSString *gear) {
     NSString *urlStr = all.firstObject ?: [CLDDownloader noWatermarkURLForAweme:aweme];
     if (!urlStr) { [[CLDDownloadHUD showInKeyWindow] failWithTitle:CLDL(@"Нет ссылки на видео")]; return; }
     if (all.count) [all removeObjectAtIndex:0];
-    self.videoFallbacks = all.count > 3 ? [[all subarrayWithRange:NSMakeRange(0, 3)] mutableCopy] : all;
+    self.videoFallbacks = all;
     self.audioFileName = nil;
     [self startURL:urlStr expected:[CLDDownloader expectedSizeForAweme:aweme] title:CLDL(@"Видео") subtitle:CLDL(@"без водяного знака")];
 }
 
 - (void)downloadAudioFromAweme:(AWEAwemeModel *)aweme {
     if (self.busy) { return; }
-    NSString *urlStr = nil, *name = nil;
+    NSMutableOrderedSet *urls = [NSMutableOrderedSet orderedSet];
+    NSString *name = nil;
     long long size = 0;
     @try {
         AWEMusicModel *m = aweme.music;
-        for (NSString *u in m.playURL.URLList) { if ([u hasPrefix:@"http"]) { urlStr = u; break; } }
+        for (id u in m.playURL.URLList) {
+            if (![u isKindOfClass:NSString.class]) continue;
+            NSURL *url = [NSURL URLWithString:u];
+            if (url.host.length && [@[@"http",@"https"] containsObject:url.scheme.lowercaseString]) [urls addObject:u];
+        }
         name = m.musicName;
         size = m.playURL.remoteFileSize;
     } @catch (NSException *e) { CLDLog(@"resolve audio failed: %@", e.reason); }
+    NSString *urlStr = urls.firstObject;
     if (!urlStr) { [[CLDDownloadHUD showInKeyWindow] failWithTitle:@"Нет ссылки на звук"]; return; }
 
     NSString *ext = [NSURL URLWithString:urlStr].pathExtension.lowercaseString;
@@ -192,6 +207,8 @@ static NSInteger CLDGearHeight(NSString *gear) {
     NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:@"/\\:?%*|\"<>\n\r"];
     NSString *base = [[(name.length ? name : @"TikTok sound") componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:@" "];
     if (base.length > 60) base = [base substringToIndex:60];
+    [urls removeObjectAtIndex:0];
+    self.audioFallbacks = [urls.array mutableCopy];
     self.audioFileName = [NSString stringWithFormat:@"%@.%@", base, ext];
     [self startURL:urlStr expected:size title:CLDL(@"Аудио") subtitle:name.length ? name : CLDL(@"звук из видео")];
 }
@@ -215,7 +232,15 @@ static NSInteger CLDGearHeight(NSString *gear) {
     CLDLog(@"download started: %@", url.host);
 }
 
-- (void)finishBusy { self.busy = NO; self.hud = nil; self.videoFallbacks = nil; }
+- (void)finishBusy {
+    if (self.silentVideo) [NSFileManager.defaultManager removeItemAtURL:self.silentVideo error:nil];
+    self.silentVideo = nil;
+    self.videoFallbacks = nil;
+    self.audioFallbacks = nil;
+    self.audioFileName = nil;
+    self.hud = nil;
+    self.busy = NO;
+}
 
 #pragma mark - Photo posts
 
@@ -313,6 +338,26 @@ static NSInteger CLDGearHeight(NSString *gear) {
 
 #pragma mark - NSURLSessionDownloadDelegate
 
+// Delegate callbacks run on a serial queue. Only the first silent stream is
+// retained, since candidates are already ranked by the user's preferences.
+- (BOOL)retryDownload {
+    NSMutableArray *candidates = self.audioFileName ? self.audioFallbacks : self.videoFallbacks;
+    while (candidates.count) {
+        NSURL *next = [NSURL URLWithString:candidates.firstObject];
+        [candidates removeObjectAtIndex:0];
+        if (!next) continue;
+        self.expectedBytes = 0;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self.hud setProgress:0]; });
+        [[self.session downloadTaskWithURL:next] resume];
+        return YES;
+    }
+    if (!self.silentVideo) return NO;
+    NSURL *file = self.silentVideo;
+    self.silentVideo = nil;
+    [self saveVideoToPhotos:file];
+    return YES;
+}
+
 - (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)task
                                            didWriteData:(int64_t)bytesWritten
                                       totalBytesWritten:(int64_t)total
@@ -327,30 +372,43 @@ static NSInteger CLDGearHeight(NSString *gear) {
     NSInteger status = [task.response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)task.response).statusCode : 200;
     if (status >= 400) {
         CLDLog(@"download http %ld", (long)status);
+        if ([self retryDownload]) return;
         dispatch_async(dispatch_get_main_queue(), ^{ [self.hud failWithTitle:[NSString stringWithFormat:CLDL(@"Сервер ответил %ld"), (long)status]]; [self finishBusy]; });
         return;
     }
     // Move into tmp under a real extension (location is deleted when this returns).
-    NSString *name = self.audioFileName ?: [NSString stringWithFormat:@"UnityTok_%.0f.mp4", NSDate.date.timeIntervalSince1970];
+    NSString *name = self.audioFileName ?: [NSString stringWithFormat:@"UnityTok_%@.mp4", NSUUID.UUID.UUIDString];
     NSURL *dst = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
     [NSFileManager.defaultManager removeItemAtURL:dst error:nil];
     NSError *moveErr = nil;
     [NSFileManager.defaultManager moveItemAtURL:location toURL:dst error:&moveErr];
     if (moveErr) {
+        if ([self retryDownload]) return;
         dispatch_async(dispatch_get_main_queue(), ^{ [self.hud failWithTitle:CLDL(@"Ошибка файла")]; [self finishBusy]; });
         return;
     }
-    if (self.audioFileName) { [self shareAudioFile:dst]; return; }
+    if (self.audioFileName) {
+        AVURLAsset *audio = [AVURLAsset URLAssetWithURL:dst options:nil];
+        if ([audio tracksWithMediaType:AVMediaTypeAudio].count) { [self shareAudioFile:dst]; return; }
+        [NSFileManager.defaultManager removeItemAtURL:dst error:nil];
+        if ([self retryDownload]) return;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self.hud failWithTitle:@"Звук недоступен"]; [self finishBusy]; });
+        return;
+    }
     // 2.1.1: a picture-only stream → the next URL (the HUD stays; the user just sees it take a little longer).
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:dst options:nil];
-    BOOL hasAudio = [asset tracksWithMediaType:AVMediaTypeAudio].count > 0;
-    if (!hasAudio && self.videoFallbacks.count) {
-        NSString *next = self.videoFallbacks.firstObject;
-        [self.videoFallbacks removeObjectAtIndex:0];
+    if (![asset tracksWithMediaType:AVMediaTypeVideo].count) {
         [NSFileManager.defaultManager removeItemAtURL:dst error:nil];
-        CLDLog(@"download: the file has no sound — trying the next quality (%lu left)", (unsigned long)self.videoFallbacks.count);
-        NSURL *u = [NSURL URLWithString:next];
-        if (u) { [[self.session downloadTaskWithURL:u] resume]; return; }
+        if ([self retryDownload]) return;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self.hud failWithTitle:CLDL(@"Ошибка загрузки")]; [self finishBusy]; });
+        return;
+    }
+    BOOL hasAudio = [asset tracksWithMediaType:AVMediaTypeAudio].count > 0;
+    if (!hasAudio) {
+        if (!self.silentVideo) self.silentVideo = dst;
+        else [NSFileManager.defaultManager removeItemAtURL:dst error:nil];
+        [self retryDownload];
+        return;
     }
     [self saveVideoToPhotos:dst];
 }
@@ -358,6 +416,7 @@ static NSInteger CLDGearHeight(NSString *gear) {
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     if (error) {
         CLDLog(@"download failed: %@", error.localizedDescription);
+        if ([self retryDownload]) return;
         dispatch_async(dispatch_get_main_queue(), ^{ [self.hud failWithTitle:CLDL(@"Ошибка загрузки")]; [self finishBusy]; });
     }
 }
@@ -386,6 +445,32 @@ static NSInteger CLDGearHeight(NSString *gear) {
 // (LiveContainer, re-signed apps with «add only»). Now: the system's add-only save is tried whatever the answer,
 // with the old UIKit call as a second way in, and only a real «denied» says «нет доступа».
 - (void)videoDone:(NSString *)path didFinishSavingWithError:(NSError *)err contextInfo:(void *)ctx {
+    PHAuthorizationStatus auth=[PHPhotoLibrary authorizationStatusForAccessLevel:PHAccessLevelAddOnly];
+    BOOL UTRetryPhotos=err && path.length && ![path.lastPathComponent hasPrefix:@"ut-compatible-"] &&
+        (auth==PHAuthorizationStatusAuthorized || auth==PHAuthorizationStatusLimited);
+    if(UTRetryPhotos){
+        NSURL *source=[NSURL fileURLWithPath:path];
+        AVAssetExportSession *exporter=[[AVAssetExportSession alloc]initWithAsset:[AVURLAsset URLAssetWithURL:source options:nil] presetName:AVAssetExportPresetHighestQuality];
+        if([exporter.supportedFileTypes containsObject:AVFileTypeMPEG4]){
+            NSURL *dest=[source.URLByDeletingLastPathComponent URLByAppendingPathComponent:[NSString stringWithFormat:@"ut-compatible-%@.mp4",NSUUID.UUID.UUIDString]];
+            exporter.outputURL=dest;exporter.outputFileType=AVFileTypeMPEG4;
+            [exporter exportAsynchronouslyWithCompletionHandler:^{
+                if(exporter.status==AVAssetExportSessionStatusCompleted){
+                    [NSFileManager.defaultManager removeItemAtURL:source error:nil];
+                    [self saveVideoToPhotos:dest];
+                }else{
+                    [NSFileManager.defaultManager removeItemAtURL:dest error:nil];
+                    dispatch_async(dispatch_get_main_queue(),^{
+                        [self shareAudioFile:source];
+                    });
+                }
+            }];
+            return;
+        }
+    }
+    if(err && path.length && (auth==PHAuthorizationStatusAuthorized || auth==PHAuthorizationStatusLimited) && [NSFileManager.defaultManager fileExistsAtPath:path]){
+        [self shareAudioFile:[NSURL fileURLWithPath:path]];return;
+    }
     [NSFileManager.defaultManager removeItemAtPath:path error:nil];
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!err) [self.hud finishWithTitle:CLDL(@"Готово") subtitle:CLDL(@"сохранено в «Фото»")];

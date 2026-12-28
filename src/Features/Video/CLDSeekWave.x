@@ -54,7 +54,7 @@ static const CGFloat kLambda = 34;   // wave length, pt (stretched, photo 1)
     CGSize s = self.bounds.size;
     if (s.width < 4 || CGSizeEqualToSize(s, _builtFor)) return;
     _builtFor = s;
-    UIColor *c = CLDTheme.shared.accentBright;
+    UIColor *c = CLDTheme.shared.design==CLDDesignNothing?UIColor.whiteColor:CLDTheme.shared.accentBright;
     CGFloat mid = s.height / 2.0, line = MAX(3, MIN(5.5, s.height / 2.4))   /* 2.1.1 (owner: «волну потолще») */, A = MAX(1.2, mid - line / 2.0 - 0.5);
     _wave.strokeColor = c.CGColor; _wave.lineWidth = line;
     _rest.strokeColor = [c colorWithAlphaComponent:0.3].CGColor; _rest.lineWidth = MAX(2, line - 1.2);
@@ -92,7 +92,7 @@ static const CGFloat kLambda = 34;   // wave length, pt (stretched, photo 1)
         CLDCapRate(flow, 60);
         [_wave addAnimation:flow forKey:@"cld.flow"];
     }
-    _knob.backgroundColor = c.CGColor;
+    _knob.backgroundColor = CLDTheme.shared.design==CLDDesignNothing?CLDTheme.shared.nothingRed.CGColor:c.CGColor;
     _knob.bounds = CGRectMake(0, 0, wave ? 3 : 7, wave ? MAX(14, s.height + 4) : 7);
     _knob.cornerRadius = wave ? 1.5 : 3.5;
     [CATransaction commit];
@@ -149,8 +149,9 @@ static const CGFloat kLambda = 34;   // wave length, pt (stretched, photo 1)
 @end
 
 // 0.84 (owner: «добавь возможность вырубить кастомную полоску перемотки»): its own switch.
-static BOOL UTSeekOn(void) { return [CLDSettings.shared boolForKey:@"feed.seekEnabled"]; }
-static NSInteger UTSeekStyle(void) { return UTSeekOn() ? UTOption(@"feed.seekStyle", 0, 3) : 0; }
+static BOOL UTSeekDots(void){return CLDTheme.shared.design==CLDDesignNothing;}
+static BOOL UTSeekOn(void) { return UTSeekDots() || [CLDSettings.shared boolForKey:@"feed.seekEnabled"]; }
+static NSInteger UTSeekStyle(void) { return UTSeekDots()?3:UTSeekOn() ? UTOption(@"feed.seekStyle", 0, 3) : 0; }
 // Remember the last requested native visibility so disabling the switch restores TikTok immediately.
 static NSHashTable<UISlider *> *gWaveBars;
 static char utBarHidden, utBarAlpha, utBarPinned;

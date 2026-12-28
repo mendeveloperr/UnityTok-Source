@@ -169,10 +169,15 @@ static NSString *CLDAuthorHandle(id a) {
     return nil;
 }
 static NSString *CLDAwemeID(id a) {
-    id v = nil;
-    @try { v = [a valueForKey:@"awemeId"]; } @catch (__unused NSException *e) {}
-    if (!v) @try { v = [a valueForKey:@"awemeID"]; } @catch (__unused NSException *e) {}
-    return [v isKindOfClass:NSString.class] ? v : [v respondsToSelector:@selector(stringValue)] ? [v stringValue] : nil;
+    for (NSString *key in @[@"itemID", @"awemeId", @"awemeID"]) {
+        @try {
+            if (![a respondsToSelector:NSSelectorFromString(key)]) continue;
+            id v = [a valueForKey:key];
+            if ([v respondsToSelector:@selector(stringValue)]) v = [v stringValue];
+            if ([v isKindOfClass:NSString.class] && [v length]) return v;
+        } @catch (__unused NSException *e) {}
+    }
+    return nil;
 }
 static BOOL CLDInMix(id a) {
     for (NSString *k in @[@"mixInfo", @"playlistInfo"]) {
@@ -232,7 +237,6 @@ static NSArray *CLDFilterFeedOnly(NSArray *list) {
         [kept addObject:a];
     }
     if (kept.count == list.count) return list;
-    if (kept.count == 0) return list;   // never an empty feed page (TikTok would stop loading)
     static int n; if (n++ < 8) CLDLog(@"feed filter: authors %lu, mixes %lu, already seen %lu", (unsigned long)byAuthor, (unsigned long)byMix, (unsigned long)bySeen);
     return kept;
 }
@@ -251,26 +255,72 @@ static NSArray *CLDFilterAds(NSArray *list) {
         [kept addObject:a];
     }
     if (!removed) return list;                 // nothing changed → hand back the original
-    if (kept.count == 0) return list;          // never deliver an empty feed (stability)
     CLDLog(@"hid %lu ad / LIVE / AI / hashtag item(s) from feed", (unsigned long)removed);
+    return kept;
+}
+
+// A response can pass through several setters. Keep its marker on reassignment
+// of the empty array, and clear it when a populated page replaces it.
+static char kFilteredPage, kFeedAttempts;
+static NSArray *CLDFilterPage(id response, NSArray *list, BOOL feedOnly) {
+    NSArray *kept = CLDFilterAds(list);
+    if (feedOnly) kept = CLDFilterFeedOnly(kept);
+    if ([list isKindOfClass:NSArray.class] && list.count)
+        objc_setAssociatedObject(response, &kFilteredPage, kept.count ? nil : @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return kept;
 }
 
 %hook AWEAwemeResponseModel
 - (void)setAwemeList:(NSArray *)awemeList {
-    %orig(CLDFilterAds(awemeList));
+    %orig(CLDFilterPage(self, awemeList, NO));
 }
 %end
 
 %hook TTKFeedBaseResponseModel
 - (void)setAwemeList:(NSArray *)awemeList {
-    %orig(CLDFilterFeedOnly(CLDFilterAds(awemeList)));
+    %orig(CLDFilterPage(self, awemeList, YES));
 }
 %end
 
 %hook TTKFeedDataResponseResult
 - (void)setAwemeList:(NSArray *)awemeList {
-    %orig(CLDFilterFeedOnly(CLDFilterAds(awemeList)));
+    %orig(CLDFilterPage(self, awemeList, YES));
+}
+%end
+
+%hook TTKFeedDataService
+- (void)dataController:(id)controller didReceiveRequestWithType:(NSInteger)type response:(id)response error:(id)error {
+    %orig;
+    if (!controller) return;
+    id service = self;
+    // Let the service commit the cursor and finish the current request first.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        @try {
+            if ([service valueForKey:@"dataController"] != controller) return;
+            BOOL filtered = response && objc_getAssociatedObject(response, &kFilteredPage) != nil;
+            // Parsing can reject every ad, LIVE or AI item before setAwemeList:.
+            // Only advance an unmarked empty response if pagination is still open.
+            if (!error && !filtered && [response respondsToSelector:NSSelectorFromString(@"awemeList")]) {
+                id items = [response valueForKey:@"awemeList"];
+                CLDSettings *settings = CLDSettings.shared;
+                filtered = [items isKindOfClass:NSArray.class] && ![items count] &&
+                    ([settings boolForKey:@"feature.hideAds"] || [settings boolForKey:@"feature.hideLive"] ||
+                     [settings boolForKey:@"feature.hideAI"]) && [[service valueForKey:@"loadMoreHasMore"] boolValue];
+            }
+            if (error || !filtered) {
+                objc_setAssociatedObject(controller, &kFeedAttempts, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                return;
+            }
+            NSUInteger attempts = [objc_getAssociatedObject(controller, &kFeedAttempts) unsignedIntegerValue];
+            SEL more = NSSelectorFromString(@"_loadMore");
+            if (attempts >= 3 || ![service respondsToSelector:more] ||
+                [[service valueForKey:@"isRequestOnAir"] boolValue]) return;
+            if ([response respondsToSelector:NSSelectorFromString(@"hasMore")] &&
+                ![[response valueForKey:@"hasMore"] boolValue]) return;
+            objc_setAssociatedObject(controller, &kFeedAttempts, @(attempts + 1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            ((void (*)(id, SEL))objc_msgSend)(service, more);
+        } @catch (__unused NSException *e) {}
+    });
 }
 %end
 

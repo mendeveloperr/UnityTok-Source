@@ -1,3 +1,6 @@
+#import "CLDSealToggle.h"
+#import "UTSwitchArt.h"
+#import "UTNothingGlyph.h"
 // UnityTok — modified version. Original code © 2025-2026 its original authors.
 // CLDSheet — see header. Floating card that springs up from the bottom,
 // rows fade in staggered, drag down / tap outside to close.
@@ -18,7 +21,7 @@
         UIImage *clear=[[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(2,2)] imageWithActions:^(UIGraphicsImageRendererContext *ctx){}];
         [self setMinimumTrackImage:clear forState:UIControlStateNormal];
         [self setMaximumTrackImage:clear forState:UIControlStateNormal];
-        UIColor *ink=CLDTheme.shared.accentBright;
+        UIColor *ink=CLDTheme.shared.controlOn;
         for(NSNumber *pressed in @[@NO,@YES]){
             CGFloat width=pressed.boolValue?2:4;
             UIImage *thumb=[[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(16,44)] imageWithActions:^(UIGraphicsImageRendererContext *ctx){
@@ -56,10 +59,48 @@
     [CATransaction commit];
 }
 @end
+// Keep native tracking and VoiceOver; render a continuous volume-style capsule.
+@interface UTNothingSlider : UISlider
+@end
+@implementation UTNothingSlider
+- (instancetype)initWithFrame:(CGRect)frame {
+    if((self=[super initWithFrame:frame])){
+        UIImage *blank=[[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(1,1)] imageWithActions:^(UIGraphicsImageRendererContext *ctx){}];
+        for(NSNumber *state in @[@(UIControlStateNormal),@(UIControlStateHighlighted)]){
+            [self setThumbImage:blank forState:state.integerValue];
+            [self setMinimumTrackImage:blank forState:state.integerValue];
+            [self setMaximumTrackImage:blank forState:state.integerValue];
+        }
+        [self addTarget:self action:@selector(setNeedsDisplay) forControlEvents:UIControlEventValueChanged];
+        self.contentMode=UIViewContentModeRedraw;
+        self.opaque=NO;
+    }
+    return self;
+}
+- (CGSize)intrinsicContentSize {return CGSizeMake(UIViewNoIntrinsicMetric,44);}
+- (void)setValue:(float)value { [super setValue:value]; [self setNeedsDisplay]; }
+- (void)setValue:(float)value animated:(BOOL)animated { [super setValue:value animated:animated]; [self setNeedsDisplay]; }
+- (void)drawRect:(CGRect)rect {
+    CGFloat w=self.bounds.size.width,h=MIN(36,self.bounds.size.height-2);
+    if(w<1 || h<2)return;
+    CGFloat t=(self.value-self.minimumValue)/MAX(.00001,self.maximumValue-self.minimumValue);
+    BOOL rtl=self.effectiveUserInterfaceLayoutDirection==UIUserInterfaceLayoutDirectionRightToLeft;
+    CGRect box=CGRectMake(0,(self.bounds.size.height-h)/2,w,h);
+    CLDTheme *theme=CLDTheme.shared;
+    [[theme.textPrimary colorWithAlphaComponent:.16] setFill];
+    UIBezierPath *path=[UIBezierPath bezierPathWithRoundedRect:box cornerRadius:h/2];[path fill];[path addClip];
+    CGFloat length=h+(w-h)*t;
+    [theme.textPrimary setFill];
+    [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(rtl?w-length:0,box.origin.y,length,h) cornerRadius:h/2] fill];
+    [theme.surface setFill];
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake((rtl?w-length+h/2:length-h/2)-3,CGRectGetMidY(box)-3,6,6)] fill];
+}
+@end
 UISlider *UTSettingsSlider(void){
-    if(CLDTheme.shared.design==CLDDesignTikTok)return [[UTExpressiveSlider alloc]initWithFrame:CGRectZero];
-    UISlider *s=[UISlider new];s.tintColor=s.minimumTrackTintColor=CLDTheme.shared.accentBright;
-    s.maximumTrackTintColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.24];return s;
+    if(CLDTheme.shared.design==CLDDesignNothing)return [[UTNothingSlider alloc]initWithFrame:CGRectZero];
+    if(CLDTheme.shared.design==CLDDesignExpressive)return [[UTExpressiveSlider alloc]initWithFrame:CGRectZero];
+    UISlider *s=[UISlider new];s.tintColor=s.minimumTrackTintColor=CLDTheme.shared.controlOn;
+    s.maximumTrackTintColor=[CLDTheme.shared.controlOn colorWithAlphaComponent:.24];return s;
 }
 
 // ---- block target/action (controls keep their blocks alive) ----
@@ -106,7 +147,7 @@ static UIColor *CLDRowFill(void) {
         CLDTheme *t = CLDTheme.shared;
         _fill = [UIView new];
         _fill.backgroundColor = CLDRowFill();
-        _fill.layer.cornerRadius = t.design==CLDDesignTikTok?22:14;
+        _fill.layer.cornerRadius = t.design==CLDDesignExpressive?22:14;
         _fill.layer.cornerCurve = kCACornerCurveContinuous;
         _fill.userInteractionEnabled = NO;
         _fill.translatesAutoresizingMaskIntoConstraints = NO;
@@ -173,7 +214,7 @@ static UIButton *CLDPrimaryButton(NSString *title) {
     [b setTitleColor:t.controlOnFg forState:UIControlStateNormal];
     b.titleLabel.font = [t bodyFontOfSize:16 weight:UIFontWeightSemibold];
     b.backgroundColor = t.controlOn;
-    b.layer.cornerRadius = t.design == CLDDesignNothing ? 12 : t.design == CLDDesignTikTok ? 25 : t.design == CLDDesignGlass ? 26 : 16;
+    b.layer.cornerRadius = t.design == CLDDesignNothing ? 23 : t.design == CLDDesignExpressive ? 25 : t.design == CLDDesignGlass ? 26 : 16;
     b.layer.cornerCurve = kCACornerCurveContinuous;
     [b.heightAnchor constraintEqualToConstant:52].active = YES;
     return b;
@@ -185,10 +226,10 @@ static UIButton *CLDSecondaryButton(NSString *title) {
     CLDTheme *t = CLDTheme.shared;
     UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
     [b setTitle:title forState:UIControlStateNormal];
-    [b setTitleColor:t.accentBright forState:UIControlStateNormal];
+    [b setTitleColor:t.controlOn forState:UIControlStateNormal];
     b.titleLabel.font = [t bodyFontOfSize:16 weight:UIFontWeightSemibold];
-    b.backgroundColor = [t.accentBright colorWithAlphaComponent:.12];
-    b.layer.cornerRadius = t.design==CLDDesignTikTok?26:16;
+    b.backgroundColor = [t.controlOn colorWithAlphaComponent:.12];
+    b.layer.cornerRadius = t.design==CLDDesignExpressive?26:t.design==CLDDesignNothing?23:16;
     b.layer.cornerCurve = kCACornerCurveContinuous;
     [b.heightAnchor constraintEqualToConstant:52].active = YES;
     return b;
@@ -264,12 +305,12 @@ static UIButton *CLDSecondaryButton(NSString *title) {
     _picked = on;
     CLDTheme *t = CLDTheme.shared;
     void (^apply)(void) = ^{
-        self->_check.backgroundColor = on ? t.accentBright : [UIColor colorWithWhite:0 alpha:0.28];
-        self->_check.layer.borderColor = (on ? t.accentBright : UIColor.whiteColor).CGColor;
+        self->_check.backgroundColor = on ? t.controlOn : [UIColor colorWithWhite:0 alpha:0.28];
+        self->_check.layer.borderColor = (on ? t.controlOn : UIColor.whiteColor).CGColor;
         self->_tick.alpha = on ? 1 : 0;
         self->_image.alpha = on ? 1 : 0.82;
         self.layer.borderWidth = on ? 3 : 0;
-        self.layer.borderColor = t.accentBright.CGColor;
+        self.layer.borderColor = t.controlOn.CGColor;
         self.transform = on ? CGAffineTransformMakeScale(0.96, 0.96) : CGAffineTransformIdentity;
     };
     self.accessibilityTraits = UIAccessibilityTraitButton | (on ? UIAccessibilityTraitSelected : 0);
@@ -385,8 +426,8 @@ BOOL (^CLDSheetInlineOptions)(UIViewController *, NSString *, NSArray<NSString *
     [_dim addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dimTapped)]];
     [v addSubview:_dim];
 
-    _card = [[CLDSurfaceView alloc] initWithRadius:t.design == CLDDesignNothing ? 20 : t.design == CLDDesignTikTok ? 38 : t.design == CLDDesignGlass ? 34 : 30];
-    _card.tintColor=t.accentBright;
+    _card = [[CLDSurfaceView alloc] initWithRadius:t.design == CLDDesignNothing ? 20 : t.design == CLDDesignExpressive ? 38 : t.design == CLDDesignGlass ? 34 : 30];
+    _card.tintColor=t.controlOn;
     _card.elevated = YES;
     _card.translatesAutoresizingMaskIntoConstraints = NO;
     _card.accessibilityViewIsModal = YES;
@@ -401,8 +442,20 @@ BOOL (^CLDSheetInlineOptions)(UIViewController *, NSString *, NSArray<NSString *
 
     UILabel *title = [UILabel new];
     title.text = _titleText;
-    title.font = [t displayFontOfSize:t.design == CLDDesignTikTok ? 23 : t.design == CLDDesignNothing ? 16 : 19 weight:UIFontWeightSemibold];
-    if (t.design == CLDDesignNothing) title.text = _titleText.uppercaseString;   // Nothing: system-label caps
+    title.font = [t displayFontOfSize:t.design == CLDDesignExpressive ? 23 : t.design == CLDDesignNothing ? 16 : 19 weight:UIFontWeightSemibold];
+    if (t.design == CLDDesignNothing){
+        title.font=[UIFont systemFontOfSize:19 weight:UIFontWeightSemibold];
+        UIImageView *indicator=[[UIImageView alloc]initWithImage:UTSwitchArt(YES,YES,YES,NO,32)];
+        indicator.translatesAutoresizingMaskIntoConstraints=NO;indicator.contentMode=UIViewContentModeCenter;
+        indicator.backgroundColor=UIColor.clearColor;indicator.tintColor=t.bg;
+        indicator.layer.cornerRadius=18;
+        [c addSubview:indicator];
+        [NSLayoutConstraint activateConstraints:@[
+            [indicator.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:18],
+            [indicator.topAnchor constraintEqualToAnchor:c.topAnchor constant:18],
+            [indicator.widthAnchor constraintEqualToConstant:36],
+            [indicator.heightAnchor constraintEqualToConstant:36]]];
+    }   // Nothing: system-label caps
     title.textColor = t.textPrimary;
     title.numberOfLines = 2;
     title.accessibilityTraits = UIAccessibilityTraitHeader;
@@ -419,7 +472,7 @@ BOOL (^CLDSheetInlineOptions)(UIViewController *, NSString *, NSArray<NSString *
         sub.translatesAutoresizingMaskIntoConstraints = NO;
         [c addSubview:sub];
         [NSLayoutConstraint activateConstraints:@[
-            [sub.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:4],
+            [sub.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:t.design==CLDDesignNothing?16:4],
             [sub.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:22],
             [sub.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-22],
         ]];
@@ -461,7 +514,7 @@ BOOL (^CLDSheetInlineOptions)(UIViewController *, NSString *, NSArray<NSString *
         [grabber.heightAnchor constraintEqualToConstant:5],
 
         [title.topAnchor constraintEqualToAnchor:c.topAnchor constant:24],
-        [title.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:22],
+        [title.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:t.design==CLDDesignNothing?66:22],
         [title.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-22],
 
         [_scroll.topAnchor constraintEqualToAnchor:above.bottomAnchor constant:14],
@@ -492,7 +545,13 @@ BOOL (^CLDSheetInlineOptions)(UIViewController *, NSString *, NSArray<NSString *
         [_scroll.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-14].active = YES;
     }
 
-    grabber.hidden = YES;
+    grabber.hidden = t.design!=CLDDesignNothing;
+    if(!grabber.hidden){
+        grabber.backgroundColor=t.nothingRed;
+        title.numberOfLines=0;
+        [title.heightAnchor constraintGreaterThanOrEqualToConstant:30].active=YES;
+        _card.layer.cornerCurve=kCACornerCurveContinuous;
+    }
 
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardWillChange:)
                                                name:UIKeyboardWillChangeFrameNotification object:nil];
@@ -807,9 +866,9 @@ static void CLDMark(CLDSheetRow *row, BOOL on, BOOL animated) {
         slider.minimumValue = min;
         slider.maximumValue = max;
         slider.value = last;
-        if(t.design!=CLDDesignTikTok){
-            slider.minimumTrackTintColor = t.accentBright;
-            slider.maximumTrackTintColor = [t.accentBright colorWithAlphaComponent:.22];
+        if(t.design!=CLDDesignExpressive && t.design!=CLDDesignNothing){
+            slider.minimumTrackTintColor = t.controlOn;
+            slider.maximumTrackTintColor = [t.controlOn colorWithAlphaComponent:.22];
         }
         slider.accessibilityLabel = title;
 
@@ -906,15 +965,17 @@ static void CLDMark(CLDSheetRow *row, BOOL on, BOOL animated) {
             [body addArrangedSubview:empty];
         }
         [items enumerateObjectsUsingBlock:^(NSString *name, NSUInteger i, BOOL *stop) {
-            UISwitch *sw = [UISwitch new];
+            CLDSealToggle *sw=[[CLDSealToggle alloc]initWithFrame:CGRectMake(0,0,54,36)];
             sw.on = i < states.count && states[i].boolValue;
-            sw.onTintColor = t.accentBright;
+            sw.userInteractionEnabled=NO;
+            [sw.widthAnchor constraintEqualToConstant:54].active=YES;
+            [sw.heightAnchor constraintEqualToConstant:34].active=YES;
             CLDSheetRow *row = [[CLDSheetRow alloc] initWithTitle:name lead:(i < leads.count ? leads[i] : nil) trailing:sw];
             row.tag = (NSInteger)i;
             row.accessibilityValue = sw.on ? CLDL(@"включено") : CLDL(@"выключено");
             CLDOn(row, UIControlEventTouchUpInside, ^(CLDSheetRow *sender) {
                 if (!ws) return;
-                UISwitch *control = (UISwitch *)sender.trailing;
+                CLDSealToggle *control = (CLDSealToggle *)sender.trailing;
                 BOOL on = !control.on;
                 [control setOn:on animated:YES];
                 sender.accessibilityValue = on ? CLDL(@"включено") : CLDL(@"выключено");
@@ -944,10 +1005,10 @@ static void CLDMark(CLDSheetRow *row, BOOL on, BOOL animated) {
                                                                                    attributes:@{NSForegroundColorAttributeName: t.textMuted}];
         f.font = [t bodyFontOfSize:17 weight:UIFontWeightRegular];
         f.textColor = t.textPrimary;
-        f.tintColor = t.accentBright;
+        f.tintColor = t.controlOn;
         f.backgroundColor = [UIColor colorWithWhite:1 alpha:0.07];
-        f.layer.cornerRadius = t.design==CLDDesignTikTok?20:14;
-        f.layer.borderColor=[t.accentBright colorWithAlphaComponent:.6].CGColor;f.layer.borderWidth=1;
+        f.layer.cornerRadius = t.design==CLDDesignExpressive?20:t.design==CLDDesignNothing?24:14;
+        f.layer.borderColor=[t.controlOn colorWithAlphaComponent:.6].CGColor;f.layer.borderWidth=1;
         f.layer.cornerCurve = kCACornerCurveContinuous;
         f.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 14, 1)];
         f.leftViewMode = UITextFieldViewModeAlways;
@@ -992,7 +1053,7 @@ static void CLDMark(CLDSheetRow *row, BOOL on, BOOL animated) {
             UIImageView *lead = nil;
             if (i < symbols.count && symbols[i].length) {
                 lead = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbols[i] withConfiguration:cfg]];
-                lead.tintColor = red ? UIColor.systemRedColor : t.accentBright;
+                lead.tintColor = red ? UIColor.systemRedColor : t.controlOn;
                 lead.contentMode = UIViewContentModeScaleAspectFit;
                 [lead.widthAnchor constraintEqualToConstant:24].active = YES;
                 [lead.heightAnchor constraintEqualToConstant:24].active = YES;

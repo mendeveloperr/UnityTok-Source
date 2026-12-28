@@ -151,6 +151,17 @@ static const void *kTopGlassKey = &kTopGlassKey;   // 0.85: Liquid Glass plate (
 static __weak UIView *gLabelHost, *utUnderline;
 static float utOriginalOpacity;
 
+static void UTDiscardTopPlate(UIView *draw) {
+    if(!draw)return;
+    CLDDropCapsule(draw);
+    objc_setAssociatedObject(draw,kTopPillKey,nil,OBJC_ASSOCIATION_ASSIGN);
+    objc_setAssociatedObject(draw,kTopCapsuleKey,nil,OBJC_ASSOCIATION_ASSIGN);
+    if(gCapsuleHost==draw) {
+        gCapsuleHost=nil;
+        objc_setAssociatedObject(draw.window,sel_registerName("utTabsFrame"),nil,OBJC_ASSOCIATION_ASSIGN);
+        objc_setAssociatedObject(draw.window,sel_registerName("utExpressiveTabsCenter"),nil,OBJC_ASSOCIATION_ASSIGN);
+    }
+}
 static CGFloat CLDLabelWhite(UILabel *l) {
     CGFloat w = 0, a = 1, r = 0, g = 0, b = 0;
     UIColor *c = l.textColor;
@@ -246,13 +257,11 @@ static void CLDStyleTopTabs(UIView *host) {
         [rects addObject:[NSValue valueWithCGRect:r]];
         all = CGRectUnion(all, r);
     }
-    if (!CLDTopTabsOn()) {
-        [capsule removeFromSuperlayer]; [pill removeFromSuperlayer];
-        [(UIView *)objc_getAssociatedObject(draw, kTopGlassKey) removeFromSuperview];
-        if (gCapsuleHost == draw) gCapsuleHost = nil;
+    if (!CLDTopTabsOn() || seen.count<2 || CGRectIsEmpty(all) || !isfinite(all.size.width) || draw.bounds.size.width<40) {
+        if(gCapsuleHost && gCapsuleHost!=draw && [gCapsuleHost isDescendantOfView:host])UTDiscardTopPlate(gCapsuleHost);
+        UTDiscardTopPlate(draw);
         return;
     }
-    if(seen.count<2 || CGRectIsEmpty(all) || !isfinite(all.size.width) || draw.bounds.size.width<40)return;
     // The chosen tab: nearest to TikTok's underline; else the brightest title.
     NSUInteger selIdx = NSNotFound;
     UIView *under = CLDFindUnderline(row, all, draw, 0) ?: (row.superview ? CLDFindUnderline(row.superview, [draw convertRect:all toView:row.superview], draw, 0) : nil);
@@ -304,7 +313,7 @@ static void CLDStyleTopTabs(UIView *host) {
         CGRect vis = CGRectInset(draw.bounds, 1, 0);
         if (!CGRectIsEmpty(vis) && vis.size.width > 80) {
             CGFloat l = MAX(CGRectGetMinX(cap), CGRectGetMinX(vis)), r = MIN(CGRectGetMaxX(cap), CGRectGetMaxX(vis));
-            if (r-l<=40){[CATransaction commit];return;}
+            if (r-l<=40){UTDiscardTopPlate(draw);[CATransaction commit];return;}
             cap=CGRectMake(l,cap.origin.y,r-l,cap.size.height);
             CGFloat pl = MAX(CGRectGetMinX(target), CGRectGetMinX(cap) + edge), pr = MIN(CGRectGetMaxX(target), CGRectGetMaxX(cap) - edge);
             if (pr - pl > 20) target = CGRectMake(pl, target.origin.y, pr - pl, target.size.height);
@@ -318,6 +327,7 @@ static void CLDStyleTopTabs(UIView *host) {
     capsule.frame = cap;
     capsule.cornerRadius = h / 2;
     capsule.hidden = NO; pill.hidden = NO;
+    capsule.cornerCurve=pill.cornerCurve=kCACornerCurveContinuous;
     UIColor *ad = CLDAdaptiveColor();
     if (ad) { CGFloat ah = 0, as = 0, ab = 0, aa = 1; [ad getHue:&ah saturation:&as brightness:&ab alpha:&aa]; ad = [UIColor colorWithHue:ah saturation:MIN(1, as * 0.8) brightness:0.2 alpha:0.78]; }
     capsule.backgroundColor = (ad ?: [UIColor colorWithWhite:0.08 alpha:0.72]).CGColor;
@@ -349,26 +359,18 @@ static void CLDStyleTopTabs(UIView *host) {
     } else {
         [glass removeFromSuperview];
         if (th.design == CLDDesignNothing) {
-            capsule.backgroundColor = [UIColor colorWithWhite:0 alpha:0.78].CGColor;
-            capsule.borderWidth = 1;
-            capsule.borderColor = [UIColor colorWithWhite:1 alpha:0.18].CGColor;
-            capsule.cornerRadius = MIN(h / 2, 12);
-            pill.backgroundColor = [UIColor colorWithWhite:1 alpha:0.08].CGColor;
-            pill.borderWidth = 1;
-            pill.borderColor = [UIColor colorWithWhite:1 alpha:0.85].CGColor;
-            pill.cornerRadius = MIN(target.size.height / 2, 9);
+            // White stock feed labels always sit on graphite, even over pale videos.
+            capsule.backgroundColor=[UIColor colorWithWhite:.075 alpha:.89].CGColor;
+            capsule.cornerCurve=pill.cornerCurve=kCACornerCurveCircular;
+            capsule.cornerRadius=h*.5;
+            pill.cornerRadius=target.size.height*.5;
+            pill.backgroundColor=th.nothingRed.CGColor;
+            if(under){utUnderline=under;utOriginalOpacity=under.layer.opacity;under.layer.opacity=0;}
         }
-    }
-    if (th.design==CLDDesignMaterial) {
-        capsule.backgroundColor=[th.surface colorWithAlphaComponent:.83].CGColor;
-        pill.backgroundColor=[th.accentBright colorWithAlphaComponent:.26].CGColor;
-        capsule.borderWidth=.75;
-        capsule.borderColor=[th.accentBright colorWithAlphaComponent:.28].CGColor;
-        capsule.cornerRadius=MIN(17,h/2); pill.cornerRadius=MIN(14,(h-6)/2);
     }
     if(draw.window)objc_setAssociatedObject(draw.window,sel_registerName("utTabsFrame"),[NSValue valueWithCGRect:[draw convertRect:cap toView:draw.window]],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if(draw.window)objc_setAssociatedObject(draw.window,sel_registerName("utExpressiveTabsCenter"),[NSValue valueWithCGPoint:[draw convertPoint:CGPointMake(CGRectGetMidX(cap),CGRectGetMidY(cap)) toView:draw.window]],OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    if (th.design==CLDDesignTikTok) {
+    if (th.design==CLDDesignExpressive) {
         capsule.backgroundColor=[th.surface colorWithAlphaComponent:.95].CGColor;
         capsule.borderWidth=0;
         capsule.cornerCurve=pill.cornerCurve=kCACornerCurveCircular;
@@ -479,7 +481,7 @@ static void CLDTopTabsFromLabel(UILabel *l) {
             }
             level = next;
         }
-        if (n >= 2) { UTRegisterFeedTop(host); if(CLDTopTabsOn())CLDScheduleTopTabs(host); break; }
+        if (n >= 2 || host==gLabelHost) { UTRegisterFeedTop(host); if(CLDTopTabsOn())CLDScheduleTopTabs(host); break; }
     }
     gInTopTabs = NO;
 }
@@ -516,11 +518,11 @@ BOOL CLDModDisabled(void);
 %ctor {
     if (CLDModDisabled()) return;   // 2.1.1 version gate: a revoked version installs nothing
     // 2.1.9 (owner: «добавь тумблер выключения нового вида таббара (верхнего)»): topTabs.new, on by default.
-    gTopOn = [CLDSettings.shared boolForKey:@"feed.simple"] || (CLDTheme.shared.design==CLDDesignTikTok || [CLDSettings.shared boolForKey:@"feature.feedTopTabs"]) && [CLDSettings.shared boolForKey:@"topTabs.new"];
+    gTopOn = [CLDSettings.shared boolForKey:@"feed.simple"] || ((CLDTheme.shared.design==CLDDesignExpressive || [CLDSettings.shared boolForKey:@"feature.feedTopTabs"]) && [CLDSettings.shared boolForKey:@"topTabs.new"]);
     CLDTopTabsInstall();
     [NSNotificationCenter.defaultCenter addObserverForName:CLDSettingsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue
                                                 usingBlock:^(__unused NSNotification *n) {
-        gTopOn = [CLDSettings.shared boolForKey:@"feed.simple"] || (CLDTheme.shared.design==CLDDesignTikTok || [CLDSettings.shared boolForKey:@"feature.feedTopTabs"]) && [CLDSettings.shared boolForKey:@"topTabs.new"];
+        gTopOn = [CLDSettings.shared boolForKey:@"feed.simple"] || ((CLDTheme.shared.design==CLDDesignExpressive || [CLDSettings.shared boolForKey:@"feature.feedTopTabs"]) && [CLDSettings.shared boolForKey:@"topTabs.new"]);
         CLDTopTabsInstall();
         UIView *h = gLabelHost;
         if (h) {   // switched off: the capsule and the pill go at once (TikTok's own tabs stay)

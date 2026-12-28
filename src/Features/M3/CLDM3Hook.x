@@ -24,9 +24,11 @@
 #import <AVFoundation/AVFoundation.h>
 #import "CLDSafeKV.h"
 #import "CLDSettings.h"
+#import "UTProfileTheme.h"
 #import "CLDTheme.h"
+#import "UTNothingGlyph.h"
+#import "UTFeedGeometry.h"
 #import "CLDShapes.h"
-#import "UTAccount.h"
 #import "UTAccount.h"
 #import "CLDLogger.h"
 
@@ -319,60 +321,6 @@ static BOOL CLDNeedsAvatar(NSArray<UIView *> *btns) {
 
 #pragma mark - tab bar: our capsule
 
-// Ask TikTok for its actual switcher. The tab item's long-press action can
-// consume a gesture without showing a panel when its experiment is disabled.
-@protocol UTAccountChooser
-- (instancetype)initWithEnteringFrom:(NSUInteger)source;
-- (void)addToViewController:(UIViewController *)controller;
-@end
-static id UTProfileItem(void){
-    Class cls=NSClassFromString(@"TTKTabBarProfileItem");
-    SEL sel=NSSelectorFromString(@"sharedInstance");
-    return [cls respondsToSelector:sel]?((id(*)(id,SEL))objc_msgSend)(cls,sel):nil;
-}
-static BOOL UTIsProfileTab(UIView *source){
-    if(!source)return NO;
-    NSInteger role=CLDTabRole(CLDTabTitle(source));
-    if(role>=0)return role==3;
-    if(CLDTabRole(source.accessibilityLabel?:@"")==3)return YES;
-    id item=UTProfileItem(),type=CLDKV(source,@"type");
-    SEL sel=NSSelectorFromString(@"itemType");
-    if([type isKindOfClass:NSNumber.class] && [item respondsToSelector:sel] &&
-       [type integerValue]==((NSInteger(*)(id,SEL))objc_msgSend)(item,sel))return YES;
-    UIView *bar=source.superview;
-    while(bar && ![bar isKindOfClass:NSClassFromString(@"TTKTabBar")])bar=bar.superview;
-    return bar && CLDTabButtons(bar).lastObject==source && !CLDIsPlus(source,CLDTabTitle(source));
-}
-static __weak UIViewController *utChooser;
-static CFTimeInterval utLastChoose;
-static void UTOpenChooser(UIView *source){
-    if(!source.window || ![CLDSettings.shared boolForKey:@"profile.quickSwitch"])return;
-    if(utChooser.viewIfLoaded.window || CACurrentMediaTime()-utLastChoose<.85)return;
-    UIViewController *host=source.window.rootViewController;
-    while(host.presentedViewController)host=host.presentedViewController;
-    if(!host.viewIfLoaded.window || host.isBeingDismissed)return;
-    utLastChoose=CACurrentMediaTime();
-    [[UISelectionFeedbackGenerator new] selectionChanged];
-    @try {
-        Class cls=NSClassFromString(@"AWESwitchAccountTableViewController");
-        if([cls isSubclassOfClass:UIViewController.class] &&
-           [cls instancesRespondToSelector:@selector(initWithEnteringFrom:)] &&
-           [cls instancesRespondToSelector:@selector(addToViewController:)]){
-            UIViewController<UTAccountChooser> *panel=[(UIViewController<UTAccountChooser> *)[cls alloc] initWithEnteringFrom:0];
-            if(panel){
-                utChooser=panel;
-                [panel addToViewController:host];
-                if(panel.parentViewController || panel.viewIfLoaded.window || panel.presentingViewController)return;
-            }
-        }
-    } @catch(__unused NSException *e){}
-    id item=UTProfileItem();
-    SEL action=NSSelectorFromString(@"customHandleLongPress");
-    @try {
-        if([item respondsToSelector:action])((void(*)(id,SEL))objc_msgSend)(item,action);
-    } @catch(__unused NSException *e){CLDLog(@"UnityTok: account picker unavailable");}
-}
-
 @interface CLDM3Item : UIControl
 @property (nonatomic, strong) UIView *pill;
 @property (nonatomic, strong) UIImageView *icon;
@@ -380,28 +328,8 @@ static void UTOpenChooser(UIView *source){
 @property (nonatomic, strong) UILabel *badge;
 @property (nonatomic, weak) UIView *source;    // TikTok's button
 @property (nonatomic) BOOL plus, avatar;
-@property(nonatomic) BOOL profileTab;
 @end
 @implementation CLDM3Item
-@end
-
-@interface UTProfilePress : NSObject <UIGestureRecognizerDelegate>
-@end
-@implementation UTProfilePress
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldReceiveTouch:(UITouch *)touch {
-    if(![CLDSettings.shared boolForKey:@"profile.quickSwitch"])return NO;
-    for(UIView *v=touch.view;v && v!=gesture.view;v=v.superview){
-        if([v isKindOfClass:CLDM3Item.class])return ((CLDM3Item *)v).profileTab;
-        if([v isKindOfClass:NSClassFromString(@"TTKTabBarButton")])return UTIsProfileTab(v);
-    }
-    return NO;
-}
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gesture shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
-    return [other isKindOfClass:UILongPressGestureRecognizer.class];
-}
-- (void)held:(UILongPressGestureRecognizer *)gesture {
-    if(gesture.state==UIGestureRecognizerStateBegan)UTOpenChooser(gesture.view);
-}
 @end
 
 @interface CLDM3TabBar : UIView <UIGestureRecognizerDelegate>
@@ -438,7 +366,7 @@ static NSInteger gLastSelected = -1;   // survives a re-created bar (TikTok may 
 //  Nothing UI   — a flat monochrome bar with a hairline and strict corners; the selected tab an ink
 //                 rounded rectangle with the paper-coloured icon and title and Nothing's red dot.
 static CGFloat UTBarRadius(CGFloat h,NSInteger design){
-    if(design==CLDDesignTikTok)return h*.5;
+    if(design==CLDDesignExpressive)return h*.5;
     if(design==CLDDesignNothing)return MIN(20,h*.5);
     return h*.5;
 }
@@ -879,6 +807,7 @@ static CGFloat CLDPixel(CGFloat v) { CGFloat s = UIScreen.mainScreen.scale; retu
 @end
 
 @implementation CLDM3TabBar {
+    CALayer *_utDock;
     NSMutableArray<CLDM3Item *> *_items;
     NSInteger _selected;
     UIVisualEffectView *_glassBG;      // Liquid Glass: the capsule itself (the system's material, when there is no live blur)
@@ -903,6 +832,7 @@ static CGFloat CLDPixel(CGFloat v) { CGFloat s = UIScreen.mainScreen.scale; retu
     BOOL _glassLight;                  // light glass and dark glyphs (light theme outside the feeds)
     NSInteger _styleBuilt;
     BOOL _switchPending;     // a tab switch animation is scheduled for the next run-loop turn
+    BOOL _settlePending;
     CFTimeInterval _freezeUntil;   // 2.1.1: re-tap of the open tab — titles hold still until then
     NSString *_sig, *_lastSig;
     CGRect _lastBounds;
@@ -965,7 +895,6 @@ static BOOL CLDGestureOutside(UIGestureRecognizer *o, UIView *bar) { return !o.v
 }
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g {
     if (g != _press) return YES;
-    if([self itemAtX:[g locationInView:self].x].profileTab && [CLDSettings.shared boolForKey:@"profile.quickSwitch"])return NO;
     CLDM3Item *sel = [self selectedItem];
     return CLDBarDesign() == 1 && sel && CGRectContainsPoint(CGRectInset(sel.frame, -2, -8), [g locationInView:self]);
 }
@@ -1091,8 +1020,8 @@ static BOOL CLDHasPictureUnder(UIView *root, CGRect area, NSInteger budget) {
 - (void)styleLayout {
     NSInteger d = CLDBarDesign();
     CGRect b = self.bounds;
-    if (d==CLDDesignTikTok) self.layer.cornerRadius=b.size.height*.5;
-    if (d == 2) self.layer.cornerRadius = MIN(b.size.height / 2.0, 20);
+    if (d==CLDDesignExpressive) self.layer.cornerRadius=b.size.height*.5;
+    if (d == CLDDesignNothing) self.layer.cornerRadius=0;
     if (d != 1) return;
     UIView *layers[] = { _liveBG ?: (UIView *)_glassBG, _liveTint, _edge, _rim };
     for (size_t i = 0; i < sizeof layers / sizeof layers[0]; i++) {
@@ -1488,6 +1417,7 @@ static UIColor *CLDBlendColor(UIColor *a, UIColor *b, CGFloat t) {
     // swell; its title holds still while TikTok refreshes behind it.
     if (!it.plus && idx != NSNotFound && idx == _selected) {
         _freezeUntil = CACurrentMediaTime() + 1.4;
+        [self UTScheduleSettledLayout];
         [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
         CAKeyframeAnimation *pulse=[CAKeyframeAnimation animationWithKeyPath:@"transform.scale"];
         pulse.values=@[@1,@1.07,@1];
@@ -1597,14 +1527,15 @@ static UIColor *CLDBlendColor(UIColor *a, UIColor *b, CGFloat t) {
     BOOL resized = !CGRectEqualToRect(_lastBounds, self.bounds);
     if (first || resized || !_lastSig || ![_lastSig isEqualToString:_sig]) {
         _lastBounds = self.bounds;
-        _lastSig = _sig;
         if (first || resized) {
+            _lastSig = _sig;
             [self layoutItems];
             [self showSelection];
             return;
         }
         // 2.1.1: during a re-tap's settle nothing moves at all (the owner saw the title jitter).
-        if (CACurrentMediaTime() < _freezeUntil) return;
+        if (CACurrentMediaTime() < _freezeUntil) { [self UTScheduleSettledLayout]; return; }
+        _lastSig = _sig;
         // Same tab, new content (re-tapping «Главная» changes its title / status for a
         // moment): eased, never a jump.
         BOOL was = UIView.areAnimationsEnabled;
@@ -1616,6 +1547,20 @@ static UIColor *CLDBlendColor(UIColor *a, UIColor *b, CGFloat t) {
     }
 }
 
+- (void)UTScheduleSettledLayout {
+    if(_settlePending)return;
+    _settlePending=YES;
+    __weak typeof(self) weak=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)((MAX(0.,_freezeUntil-CACurrentMediaTime())+.02)*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        typeof(self) bar=weak;
+        if(!bar)return;
+        bar->_settlePending=NO;
+        if(CACurrentMediaTime()<bar->_freezeUntil){[bar UTScheduleSettledLayout];return;}
+        bar->_lastSig=nil;
+        if(bar.window)[bar sync:NO];
+    });
+}
+
 // Pill and title on the selected tab only (no animation).
 - (void)showSelection {
     for (NSUInteger i = 0; i < _items.count; i++) {
@@ -1623,7 +1568,7 @@ static UIColor *CLDBlendColor(UIColor *a, UIColor *b, CGFloat t) {
         if (it.plus) continue;
         BOOL on = (NSInteger)i == _selected;
         BOOL glass = CLDBarDesign() == 1;   // Liquid Glass: every title shows, the pill is the bar's own (_selPill)
-        it.pill.alpha = on && !glass ? 1 : 0;
+        it.pill.alpha = (on && !glass) || CLDBarDesign()==CLDDesignNothing ? 1 : 0;
         it.label.alpha = on || glass ? 1 : 0;
     }
 }
@@ -1725,7 +1670,7 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         _quietC = iconC;
         _litC = selIconC;
         pillC = UIColor.clearColor;
-    } else if (design == CLDDesignTikTok) {
+    } else if (design == CLDDesignExpressive) {
         self.backgroundColor=th.surface;
         self.layer.borderWidth=0;
         self.layer.shadowOpacity=0;
@@ -1735,13 +1680,14 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         iconC=[th.textPrimary colorWithAlphaComponent:.74];
         labelC=selIconC=th.accentBright;
         pillC=[th.accentBright colorWithAlphaComponent:.28];
-    } else if (design == 2) {   // Nothing UI: ink and paper
-        BOOL light = th.nothingLight;
-        self.backgroundColor = light ? [UIColor colorWithWhite:0.98 alpha:0.97] : [UIColor colorWithWhite:0.02 alpha:0.94];
-        self.layer.borderWidth = 1;
-        self.layer.borderColor = th.hairline.CGColor;
-        UIColor *ink = th.textPrimary;
-        iconC = [ink colorWithAlphaComponent:0.55]; labelC = th.bg; selIconC = th.bg; pillC = ink;
+    } else if (design == CLDDesignNothing) {
+        self.backgroundColor=UIColor.clearColor;
+        self.layer.borderWidth=0;
+        self.layer.shadowOpacity=0;
+        self.clipsToBounds=NO;
+        iconC=th.textPrimary;
+        labelC=selIconC=th.surface;
+        pillC=th.textPrimary;
     } else {
         self.layer.borderWidth = 1;
         self.backgroundColor = CLDAdaptiveTone(0.2, 0.92) ?: CLDTone(0.20, 0.17);
@@ -1750,6 +1696,8 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
     NSArray *outline = @[@"house", @"person.2", @"envelope", @"person", @"bag", @"magnifyingglass"];
     NSArray *filled = @[@"house.fill", @"person.2.fill", @"envelope.fill", @"person.fill", @"bag.fill", @"magnifyingglass"];
     NSMutableString *sig = [NSMutableString stringWithFormat:@"%ld|%d|%.3f|%@|d%ld%d%d", (long)sel, gAvatar != nil, CLDAccentHue(), CLDAdaptiveColor(), (long)design, th.nothingLight, _glassLight];
+    [sig appendFormat:@"|%ld:%d:%ld:%d",(long)CLDPlusMode(),[CLDSettings.shared boolForKey:@"feature.avatarShape"],
+        (long)[CLDSettings.shared integerForKey:@"avatar.shape"],[CLDSettings.shared boolForKey:@"avatar.spin"]];
     for (NSUInteger i = 0; i < btns.count && i < _items.count; i++) {
         CLDM3Item *it = _items[i];
         UIView *b = btns[i];
@@ -1763,15 +1711,14 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
             if(custom.length) title=custom;
         }
         it.avatar = role == 3 && gAvatar;
-        it.profileTab=role==3 || (role<0 && !it.plus && UTIsProfileTab(b));
         BOOL on = (NSInteger)i == sel && !it.plus;
         // Kept on every tab (a closing one fades it out); TikTok blanks the home title while
         // it refreshes — the last real title stays.
         // 2.1.1: while a re-tap settles, TikTok's momentary title («Обновить» / a spinner state) is not taken.
         if (CACurrentMediaTime() < _freezeUntil && it.label.text.length) title = it.label.text;
-        if(design==CLDDesignTikTok && role==0 && [title.lowercaseString hasPrefix:@"глав"])title=@"Дом";
+        if(design==CLDDesignExpressive && role==0 && [title.lowercaseString hasPrefix:@"глав"])title=@"Дом";
         it.label.text = it.plus ? nil : (title.length ? title : it.label.text);
-        if (!it.plus) it.pill.backgroundColor = pillC;
+        if (!it.plus) it.pill.backgroundColor = design==CLDDesignNothing && !on ? th.surface : pillC;
         it.label.textColor = design == 1 ? (on ? selIconC : iconC) : labelC;
         // Liquid Glass: every tab keeps a small title under its icon (iOS 26 / the owner's video 1).
         // 2.1.39: one weight for every title (the reference): the open tab's title turning semibold changed its width and
@@ -1813,7 +1760,7 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
             it.icon.image = gAvatar;
         } else {
             // 2.1.24: Material 3 and Liquid Glass draw the reference's own tab icons (Material Symbols); Nothing keeps its own
-            UIImage *g = design != 2 ? CLDTabGlyph(role, on, 24) : nil;
+            UIImage *g = design != CLDDesignNothing ? CLDTabGlyph(role, on, 24) : UTNothingGlyph(role);
             it.icon.image = g ?: CLDSymbol(role >= 0 ? (on ? filled : outline)[role] : @"circle", 22, UIImageSymbolWeightRegular);
             it.icon.tintColor = on ? selIconC : iconC;
         }
@@ -1825,12 +1772,16 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         // 2.1.8 (owner: «на новом таббаре пусть вместо точки отображается количество сообщений во входящих»): TikTok
         // gives the Inbox tab only a dot; the number is the sum of the chats' unread messages.
         if (role == 2 && show && count == 0) count = CLDInboxUnreadCount();
+        if(design==CLDDesignNothing) {
+            it.label.font=[UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+            if(it.plus){it.icon.image=UTNothingGlyph(6);it.pill.backgroundColor=th.nothingRed;it.icon.tintColor=UIColor.whiteColor;}
+        }
         it.badge.hidden = !show;
         it.badge.text = count > 0 ? (count > 99 ? @"99+" : [NSString stringWithFormat:@"%ld", (long)count]) : nil;
         it.badge.backgroundColor = design == 2 ? th.nothingRed : design == 1 ? UIColor.systemRedColor : CLDTheme.shared.accentBright;
         // Nothing UI's signature: a small red dot on the selected tab's ink pill.
         UIView *dot = [it.pill viewWithTag:4242];
-        if (design == 2 && !it.plus) {
+        if (design == CLDDesignNothing && !it.plus && on) {
             if (!dot) { dot = [UIView new]; dot.tag = 4242; dot.userInteractionEnabled = NO; [it.pill addSubview:dot]; }
             dot.backgroundColor = th.nothingRed;
             dot.hidden = NO;
@@ -1858,6 +1809,12 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
         [self checkWorth];
         return;
     }
+    if(CLDBarDesign()==CLDDesignNothing){
+        [UIView animateWithDuration:UTTime(.26) delay:0 usingSpringWithDamping:.91 initialSpringVelocity:0
+            options:UIViewAnimationOptionAllowUserInteraction|UIViewAnimationOptionBeginFromCurrentState
+            animations:^{[self layoutItems];[self showSelection];} completion:nil];
+        return;
+    }
     to.pill.alpha = 1;
     to.label.alpha = 0;
     _animating = YES;
@@ -1882,8 +1839,9 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
 - (void)finishItem:(CLDM3Item *)it {
     if (it.avatar) {
         CAShapeLayer *m = [CAShapeLayer layer];
-        NSInteger shape = [CLDSettings.shared integerForKey:@"avatar.shape"];
-        BOOL spin = [CLDSettings.shared boolForKey:@"avatar.spin"] && [CLDSettings.shared boolForKey:@"feature.avatarShape"] && shape != 0;
+        BOOL shaped=[CLDSettings.shared boolForKey:@"feature.avatarShape"];
+        NSInteger shape=shaped?[CLDSettings.shared integerForKey:@"avatar.shape"]:0;
+        BOOL spin = [CLDSettings.shared boolForKey:@"avatar.spin"] && shape != 0;
         m.frame = it.icon.bounds;
         m.path = (spin ? [CLDShapes spinPathForShape:shape inRect:it.icon.bounds] : [CLDShapes avatarPathForShape:shape inRect:it.icon.bounds]).CGPath;
         double secs = [[CLDSettings.shared objectForKey:@"avatar.spinSpeed"] doubleValue];
@@ -1942,7 +1900,7 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
                 l.cornerRadius = it.pill.layer.cornerRadius;
                 l.zPosition = -1;
             }
-            if(CLDBarDesign()==CLDDesignTikTok){
+            if(CLDBarDesign()==CLDDesignExpressive){
                 CAShapeLayer *flower=[CAShapeLayer layer];
                 flower.path=[CLDShapes sparkPathInRect:it.pill.bounds lobes:10 amplitude:.09].CGPath;
                 it.pill.layer.mask=flower;
@@ -1966,7 +1924,78 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
     if (src && self.tabBar && objc_getAssociatedObject(src, kGhostKey)) CLDMoveGhost(src, [self plusTargetInBar]);
 }
 
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    if(previous && CLDBarDesign()==CLDDesignNothing && [self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous]){
+        _lastSig=nil;
+        [self.tabBar setNeedsLayout];
+    }
+}
+- (void)layoutNothingItems {
+    self.layer.cornerRadius=0;
+    _content.layer.cornerRadius=0;
+    _content.clipsToBounds=NO;
+    NSUInteger count=0;
+    for(CLDM3Item *it in _items){
+        it.hidden=it.plus && CLDPlusMode()!=0;
+        if(!it.hidden)count++;
+    }
+    if(!count || self.bounds.size.height<=10 || self.bounds.size.width<=14){_utDock.hidden=YES;return;}
+    CGFloat height=MIN(48,CGRectGetHeight(self.bounds)-10);
+    CLDM3Item *active=[self selectedItem];
+    CGFloat width=MIN(CGRectGetWidth(self.bounds)-14,height*(count+2.25)+9*(count-1));
+    UTNothingSlots sizes=UTNothingMeasure(width,height,(int)count,active!=nil);
+    CGFloat used=(count-1)*(sizes.small+sizes.gap)+sizes.active;
+    CGFloat x=(self.bounds.size.width-used)*.5;
+    if(!_utDock){
+        _utDock=[CALayer layer];_utDock.cornerCurve=kCACornerCurveCircular;
+        [self.layer insertSublayer:_utDock atIndex:0];
+    }
+    CLDTheme *theme=CLDTheme.shared;
+    [CATransaction begin];[CATransaction setDisableActions:YES];
+    _utDock.hidden=NO;
+    _utDock.frame=CGRectMake(x-6,(self.bounds.size.height-sizes.small)*.5-5,used+12,sizes.small+10);
+    _utDock.cornerRadius=CGRectGetHeight(_utDock.bounds)*.5;
+    _utDock.backgroundColor=[theme.bg colorWithAlphaComponent:.95].CGColor;
+    _utDock.borderColor=[theme.textPrimary colorWithAlphaComponent:.14].CGColor;
+    _utDock.borderWidth=1.0/UIScreen.mainScreen.scale;
+    [CATransaction commit];
+    for(CLDM3Item *it in _items){
+        if(it.hidden){it.bounds=CGRectZero;continue;}
+        BOOL on=it==active;
+        CGFloat w=on?sizes.active:sizes.small, h=sizes.small;
+        it.bounds=CGRectMake(0,0,w,h);
+        it.center=CGPointMake(x+w*.5,CGRectGetMidY(self.bounds));
+        it.pill.layer.mask=nil;
+        it.pill.frame=it.bounds;
+        it.pill.layer.cornerCurve=kCACornerCurveCircular;
+        it.pill.layer.cornerRadius=h*.5;
+        it.pill.layer.borderWidth=0;
+        it.pill.alpha=1;
+        UIView *dot=[it.pill viewWithTag:4242];
+        CGFloat s=MIN(h-8,it.avatar?30:21);
+        BOOL titled=on && w>=s+42 && it.label.text.length;
+        CGFloat labelWidth=titled?MIN(ceil(it.label.intrinsicContentSize.width),w-s-30):0;
+        CGFloat left=titled?(w-s-labelWidth-16)*.5:(w-s)*.5;
+        it.icon.frame=CGRectMake(left,(h-s)*.5,s,s);
+        it.label.frame=titled?CGRectMake(left+s+6,0,labelWidth,h):CGRectZero;
+        it.label.adjustsFontSizeToFitWidth=YES;it.label.minimumScaleFactor=.74;
+        it.label.lineBreakMode=NSLineBreakByTruncatingTail;
+        if(on && dot){
+            dot.frame=CGRectMake(titled?CGRectGetMaxX(it.label.frame)+5:w-8,(h-5)*.5,5,5);
+            dot.layer.cornerRadius=2.5;
+        }
+        [self finishItem:it];
+        it.badge.textColor=UIColor.whiteColor;
+        x+=w+sizes.gap;
+    }
+    UIView *src=[self plusItem].source;
+    if(src && self.tabBar && objc_getAssociatedObject(src,kGhostKey))CLDMoveGhost(src,[self plusTargetInBar]);
+}
+
 - (void)layoutItems {
+    if(CLDBarDesign()==CLDDesignNothing){[self layoutNothingItems];return;}
+    _utDock.hidden=YES;
     if (CLDBarDesign() == 1) { _content.clipsToBounds=NO; [self layoutGlassItems]; return; }
     CGRect b = self.bounds;
     self.layer.cornerRadius = UTBarRadius(b.size.height,CLDBarDesign());
@@ -1978,7 +2007,7 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
     _content.layer.cornerRadius=self.layer.cornerRadius;
     _content.clipsToBounds=YES;
     CGFloat pad=MIN(MIN(b.size.width,b.size.height)*.2,b.size.height>=56?7:5);
-    CGFloat h=b.size.height-2*pad, plusW=CLDBarDesign()==CLDDesignTikTok?MIN(50,h):54, iconS=26;
+    CGFloat h=b.size.height-2*pad, plusW=CLDBarDesign()==CLDDesignExpressive?MIN(50,h):54, iconS=26;
     CGFloat selW = 0;
     NSUInteger plain = 0;
     for (NSUInteger i = 0; i < n; i++) {
@@ -2016,7 +2045,7 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
             it.pill.frame = CGRectMake(2, (ib.size.height - ph) / 2.0, MAX(0,ib.size.width - 4), ph);
             it.pill.layer.cornerCurve=self.layer.cornerCurve;
             it.pill.layer.cornerRadius=UTButtonRadius(self.layer.cornerRadius,pad+(h-ph)/2,it.pill.bounds);
-            if(CLDBarDesign()==CLDDesignTikTok){
+            if(CLDBarDesign()==CLDDesignExpressive){
                 CAShapeLayer *flower=[CAShapeLayer layer];
                 flower.path=[CLDShapes sparkPathInRect:it.pill.bounds lobes:10 amplitude:.09].CGPath;
                 it.pill.layer.mask=flower;
@@ -2028,8 +2057,8 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
             it.pill.frame = ib;
             NSInteger dsn = CLDBarDesign();
             it.pill.layer.cornerCurve=self.layer.cornerCurve;
-            it.pill.layer.cornerRadius = dsn==CLDDesignTikTok?MIN(ib.size.width,ib.size.height)*.5:UTButtonRadius(self.layer.cornerRadius,pad,ib);
-            it.pill.layer.borderWidth=dsn==CLDDesignTikTok?0:dsn==2?1:.6;
+            it.pill.layer.cornerRadius = dsn==CLDDesignExpressive?MIN(ib.size.width,ib.size.height)*.5:UTButtonRadius(self.layer.cornerRadius,pad,ib);
+            it.pill.layer.borderWidth=dsn==CLDDesignExpressive?0:dsn==2?1:.6;
             it.pill.layer.borderColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:dsn==2?.7:.35].CGColor;
             UIView *dot = [it.pill viewWithTag:4242];
             if (dot) dot.frame = CGRectMake(ib.size.width - 12, 6, 5, 5), dot.layer.cornerRadius = 2.5;
@@ -2086,10 +2115,14 @@ static UIImage *CLDSymbol(NSString *name, CGFloat size, UIImageSymbolWeight w) {
     if (c.superview != bar) [bar addSubview:c];
     c.hidden = NO;
     c.frame = r;
-    c.backgroundColor = CLDTone(0.30, 0.30);
+    CLDTheme *theme = CLDTheme.shared;
+    BOOL nothing = theme.design == CLDDesignNothing;
+    c.layer.borderWidth = nothing ? 0 : 1;
+    c.layer.shadowOpacity = nothing ? 0 : 0.3;
+    c.backgroundColor = nothing ? theme.surface : CLDTone(0.30, 0.30);
     c.layer.borderColor = CLDTone(0.20, 0.45).CGColor;
     UIView *iv = [c viewWithTag:7];
-    iv.tintColor = CLDTone(0.06, 0.95);
+    iv.tintColor = nothing ? theme.textPrimary : CLDTone(0.06, 0.95);
     iv.frame = CGRectMake((side - 22) / 2, (side - 22) / 2, 22, 22);
     return r;
 }
@@ -2313,7 +2346,7 @@ static void CLDStepAside(UIView *bar) {
 // Liquid Glass: TikTok repaints its bar (theme, Friends' see-through) — the colour is kept for another design.
 - (void)setBackgroundColor:(UIColor *)c {
     UIView *bar = (UIView *)self;
-    if (CLDBarDesign() == 1 && objc_getAssociatedObject(bar, kBarKey) && objc_getAssociatedObject(bar, kBareKey)) {
+    if ((CLDBarDesign()==CLDDesignGlass || CLDBarDesign()==CLDDesignNothing) && objc_getAssociatedObject(bar, kBarKey) && objc_getAssociatedObject(bar, kBareKey)) {
         if (c && ![c isEqual:UIColor.clearColor]) objc_setAssociatedObject(bar, kBareKey, c, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         %orig(UIColor.clearColor);
         return;
@@ -2376,7 +2409,7 @@ static void CLDStepAside(UIView *bar) {
         CGRect capF = CGRectMake(capSide, indicator ? (glassBar ? 3 : 5) : (bb.size.height - capH) / 2.0, bb.size.width - capSide * 2, capH);
         if (!CGRectEqualToRect(cap.frame, capF)) [UIView performWithoutAnimation:^{ cap.frame = capF; }];
         CLDQuietStockCapsule(bar, cap);
-        CLDBareBar(bar, CLDBarDesign() == 1);
+        CLDBareBar(bar, CLDBarDesign()==CLDDesignGlass || CLDBarDesign()==CLDDesignNothing);
         [cap sync:NO];
         // TikTok's buttons keep working, unseen. The tabs are driven from our items; "+"
         // only opens the camera on a real touch, so TikTok's own "+" is moved exactly over
@@ -2582,7 +2615,7 @@ static void CLDProfilePlate(UIViewController *vc) {
     // Live since 0.55 (owner: «больше функций сразу после включения»): hooks always in, the
     // switch is read here — off hides the plate on the next layout, on draws it.
     // 2.1.13 (owner: «новый вид профиля как у эталон»): its look has no plate under the counters; they stand on the page.
-    if (![CLDSettings.shared boolForKey:@"ut.profile"]) { plate.hidden = YES; return; }
+    if (UTNothingProfile() || ![CLDSettings.shared boolForKey:@"ut.profile"]) { plate.hidden = YES; return; }
     NSMutableArray<UIView *> *labels = [NSMutableArray array];
     CLDFindCounters(vc.view, UIScreen.mainScreen.bounds.size.height * 0.6, 30, labels);
     // Only the counters row: a caption inside a button ("Подписки ▾" on another user's
@@ -3302,44 +3335,12 @@ static void CLDRelayoutLifted(void) {
 
 
 BOOL CLDModDisabled(void);
-%group UTTabPress
-%hook TTKTabBar
-- (void)didMoveToWindow {
-    %orig;
-    UIView *bar=(UIView *)self;
-    static char pressKey;
-    if(!bar.window || objc_getAssociatedObject(bar,&pressKey))return;
-    UTProfilePress *delegate=[UTProfilePress new];
-    objc_setAssociatedObject(bar,&pressKey,delegate,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    UILongPressGestureRecognizer *hold=[[UILongPressGestureRecognizer alloc]initWithTarget:delegate action:@selector(held:)];
-    hold.delegate=delegate;hold.minimumPressDuration=.38;hold.allowableMovement=16;
-    hold.cancelsTouchesInView=YES;[bar addGestureRecognizer:hold];
-}
-%end
-%end
-%group UnityTokNativeHold
-%hook TTKTabBarButton
-- (void)onLongTapWithSender:(id)sender {
-    if([CLDSettings.shared boolForKey:@"profile.quickSwitch"] && UTIsProfileTab((UIView *)self)){
-        if(![sender isKindOfClass:UILongPressGestureRecognizer.class] || [(UILongPressGestureRecognizer *)sender state]==UIGestureRecognizerStateBegan)
-            UTOpenChooser((UIView *)self);
-        return;
-    }
-    %orig;
-}
-%end
-%end
-
 %ctor {
     if (CLDModDisabled())return;
-    if(NSClassFromString(@"TTKTabBar")){ %init(UTTabPress); }
-    if([NSClassFromString(@"TTKTabBarButton") instancesRespondToSelector:NSSelectorFromString(@"onLongTapWithSender:")]){
-        %init(UnityTokNativeHold);
-    }
     id banner = [CLDSettings.shared objectForKey:@"feature.profileBanner"];
     if (!banner || [banner boolValue]) %init(ProfileBanner);   // never set = on (defaults may not be registered yet)
     gTabBar = [CLDSettings.shared boolForKey:@"feature.m3TabBar"];
-    gProfile = [CLDSettings.shared boolForKey:@"feature.m3Profile"];
+    gProfile = UTLegacyProfileEnabled();
     // Crash guard, so a crash loop can't lock the user out of the menu.
     // 0.69 (owner: «у людей вырубается «новый таббар», приходится заново врубать»): the old guard
     // switched the SETTING off whenever a launch was not 10 s old when it ended — swiping TikTok away
@@ -3403,7 +3404,7 @@ BOOL CLDModDisabled(void);
     %init(M3Profile);
     [NSNotificationCenter.defaultCenter addObserverForName:CLDSettingsDidChangeNotification object:nil queue:NSOperationQueue.mainQueue
                                                 usingBlock:^(__unused NSNotification *n) {
-        gProfile = [CLDSettings.shared boolForKey:@"feature.m3Profile"];
+        gProfile = UTLegacyProfileEnabled();
         // 0.85: a new design system shows on the bar at once (no relaunch).
         CLDM3TabBar *cap = gCapsule;
         if (cap) [UIView animateWithDuration:UTTime(0.35) animations:^{ [cap sync:NO]; [cap setNeedsLayout]; [cap layoutIfNeeded]; }];

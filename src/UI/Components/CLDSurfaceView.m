@@ -56,7 +56,7 @@
 
 // 2.1.19: glass cards are rounder than the other styles' (as round as the card allows).
 - (CGFloat)shownRadius {
-    if(CLDTheme.shared.design==CLDDesignTikTok)return MIN(30,_radius+6);
+    if(CLDTheme.shared.design==CLDDesignExpressive)return MIN(30,_radius+6);
     if (CLDTheme.shared.design != CLDDesignGlass) return UTCornerRadius(_radius);
     CGFloat r = _radius > 0 ? _radius + 10 : 0;
     CGFloat h = self.bounds.size.height;
@@ -127,11 +127,11 @@
             self.layer.shadowRadius = 22;
             self.layer.shadowOffset = CGSizeMake(0, 10);
         }
-    } else if (d == CLDDesignNothing) {
+    } else if (d == CLDDesignNothing && !_bare) {
         self.backgroundColor = t.surface;
-        self.layer.borderWidth = 1.0 / UIScreen.mainScreen.scale * 1.5;
+        self.layer.borderWidth = 0;
         self.layer.borderColor = t.hairline.CGColor;
-        self.layer.shadowOpacity = _elevated ? 0.12 : 0.0;
+        self.layer.shadowOpacity = 0;
         if (_elevated) {
             self.layer.shadowColor = UIColor.blackColor.CGColor;
             self.layer.shadowRadius = 10;

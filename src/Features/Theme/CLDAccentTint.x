@@ -36,6 +36,7 @@
 
 static void CLDFindModRange(void);
 static volatile BOOL gTint = NO;
+static volatile BOOL utNeutralPanels;
 static volatile BOOL gSurf = NO;   // feature.accentSurfaces: neutral plates / chips in accent tones too
 static volatile BOOL gText = NO;   // feature.accentText: dark / grey text and glyph tints in accent tones
 static UIColor *CLDTextToneAny(UIColor *c);
@@ -234,13 +235,21 @@ static id CLDTintWrap(id self, SEL _cmd, long a, long b, long c, long d, long e,
     // background tokens (BGPrimary #121212, BGBase #000, BGLevitation #191919 …) take a deep
     // accent tone (#181f18 for green). Only the BG* tokens: the feed's video black is a plain
     // constant, never one of these, so it stays black.
-    if (gSurf && gSat != 0 && [NSStringFromSelector(_cmd) containsString:@"olorName"] && [res isKindOfClass:UIColor.class]) {
+    if ((utNeutralPanels || (gSurf && gSat != 0)) && [NSStringFromSelector(_cmd) containsString:@"olorName"] && [res isKindOfClass:UIColor.class]) {
         id name = (__bridge id)(void *)a;
         if ([name isKindOfClass:NSString.class] && [(NSString *)name hasPrefix:@"BG"]) {
             UIColor *base = res;
             res = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *tc) {
                 UIColor *r = [base resolvedColorWithTraitCollection:tc];
-                return tc.userInterfaceStyle == UIUserInterfaceStyleDark ? CLDDarkSurface(r) : r;
+                if(utNeutralPanels){
+                    CGFloat hue,sat,value,alpha;
+                    if([r getHue:&hue saturation:&sat brightness:&value alpha:&alpha] && alpha>.93 && sat<.4){
+                        if(value<.33)return UIColor.blackColor;
+                        if(value>.84)return UIColor.whiteColor;
+                    }
+                    return r;
+                }
+                return gSurf && tc.userInterfaceStyle == UIUserInterfaceStyleDark ? CLDDarkSurface(r) : r;
             }];
         }
     }
@@ -411,7 +420,8 @@ static void CLDAccentTintRefresh(void) {
     id on = [CLDSettings.shared objectForKey:@"feature.accentTint"];
     gTint = on ? [on boolValue] : YES;
     id surf = [CLDSettings.shared objectForKey:@"feature.accentSurfaces"];
-    gSurf = gTint && (surf ? [surf boolValue] : YES);
+    utNeutralPanels=[CLDSettings.shared boolForKey:@"feature.neutralPanels"];
+    gSurf = gTint && !utNeutralPanels && (surf ? [surf boolValue] : YES);
     id txt = [CLDSettings.shared objectForKey:@"feature.accentText"];
     gText = gTint && (txt ? [txt boolValue] : YES);
     CGFloat h = 0, s = 0, b = 0, a = 0;
@@ -732,8 +742,18 @@ static __thread BOOL gModPaint;
 }
 %end
 
+extern UIColor *UTNeutralSettingsColor(UIView *view,UIColor *color);
 %hook CALayer
 - (void)setBackgroundColor:(CGColorRef)color {
+    if(color && NSThread.isMainThread){
+        CALayer *layer=(CALayer *)self;
+        UIView *owner=(UIView *)layer.delegate;
+        if([owner isKindOfClass:UIView.class] && owner.layer==layer &&
+           CGColorGetAlpha(color)>=.94 && (owner.window || owner.superview)){
+            UIColor *target=UTNeutralSettingsColor(owner,[UIColor colorWithCGColor:color]);
+            if(target){ %orig(target.CGColor);return; }
+        }
+    }
     if (gModPaint || CLDFromMod(__builtin_return_address(0)) || CLDOwnLayer((CALayer *)self)) {
         %orig(color);
         return;

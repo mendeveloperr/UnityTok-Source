@@ -1,3 +1,4 @@
+#import "UTSwitchArt.h"
 // UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import "UTMotion.h"
 #import "UnityTokPreferences.h"
@@ -6,10 +7,10 @@
 #import "CLDColorPicker.h"
 #import "UnityTokPalette.h"
 #import "CLDLoc.h"
-#import "UTAudience.h"
 #import "CLDSettings.h"
 #import "CLDLogger.h"
 #import "CLDTheme.h"
+#import "UTNothingGlyph.h"
 #import "CLDSurfaceView.h"
 #import "CLDRowView.h"
 #import "CLDSealToggle.h"
@@ -82,7 +83,6 @@ BOOL CLDParticleHasOwn(void);
 void CLDScreamerReset(void);
 void CLDScreamerPickSound(UIViewController *host, void (^done)(NSString *));
 UIImage *CLDScreamerPreviewImage(void);
-void CLDChatFolderCreate(UIViewController *host);
 UIImage *CLDEmojiSystemPreview(void);
 BOOL CLDFontIsCBDT(NSData *font);
 NSData *CLDConvertCBDTToSbix(NSData *font);
@@ -117,7 +117,7 @@ static UIImage *CLDGradSwatch(uint32_t a, uint32_t b) {
 static const NSInteger kGrantedPage = 25;
 
 BOOL CLDDeviceHas120Hz(void);
-static char utQuickKey,utChildrenKey;
+static char utQuickKey,utChildrenKey,utDirectPicker;
 static NSString *const UTQuickOrder=@"ut.quick.order";
 static NSArray<NSString *> *UTQuickDefaults(void){
     return @[@"feature.ghost",@"feature.streak",@"feature.keepDeleted",@"feature.konata"];
@@ -128,6 +128,21 @@ static NSArray<NSString *> *UTOrderedKeys(NSDictionary *catalog){
     for(id key in [stored isKindOfClass:NSArray.class]?stored:UTQuickDefaults())
         if([key isKindOfClass:NSString.class] && catalog[key])[result addObject:key];
     return result.array;
+}
+// A theme can hide entries. Reorder only visible slots, keeping the others
+// at their original indices whenever the new list is long enough.
+static void UTStoreVisibleOrder(NSArray<NSString *> *keys,NSDictionary *catalog){
+    NSMutableArray *order=[keys mutableCopy];
+    id old=[CLDSettings.shared objectForKey:UTQuickOrder];
+    if([old isKindOfClass:NSArray.class]){
+        NSUInteger index=0;
+        for(id key in old){
+            if([key isKindOfClass:NSString.class] && !catalog[key] && ![order containsObject:key])
+                [order insertObject:key atIndex:MIN(index,order.count)];
+            index++;
+        }
+    }
+    [CLDSettings.shared setObject:order.copy forKey:UTQuickOrder];
 }
 @interface UTQuickEditor : UITableViewController
 @property(nonatomic,copy) NSDictionary<NSString *,CLDRowView *> *catalog;
@@ -149,7 +164,7 @@ static NSArray<NSString *> *UTOrderedKeys(NSDictionary *catalog){
     _selected=[UTOrderedKeys(_catalog) mutableCopy];
     [self sortAvailable];
     self.view.backgroundColor=CLDTheme.shared.bg;
-    self.navigationController.navigationBar.tintColor=CLDTheme.shared.accentBright;
+    self.navigationController.navigationBar.tintColor=CLDTheme.shared.controlOn;
     self.navigationItem.rightBarButtonItem=[[UIBarButtonItem alloc]initWithBarButtonSystemItem:UIBarButtonSystemItemDone target:self action:@selector(save)];
     self.navigationItem.leftBarButtonItem=[[UIBarButtonItem alloc]initWithTitle:@"Сбросить" style:UIBarButtonItemStylePlain target:self action:@selector(resetOrder)];
     self.tableView.rowHeight=UITableViewAutomaticDimension;
@@ -163,7 +178,7 @@ static NSArray<NSString *> *UTOrderedKeys(NSDictionary *catalog){
     [self sortAvailable];[self.tableView reloadData];
 }
 - (void)save {
-    [CLDSettings.shared setObject:[_selected copy] forKey:UTQuickOrder];
+    UTStoreVisibleOrder(_selected,_catalog);
     [self dismissViewControllerAnimated:YES completion:self.saved];
 }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView { return 2; }
@@ -207,6 +222,51 @@ static NSArray<NSString *> *UTOrderedKeys(NSDictionary *catalog){
 @end
 
 // One moving period, drawn once. The compositor translates it without a per-frame timer.
+// A live 5×7 dot clock. Redraw only on minute changes while the widget is mounted.
+@interface UTNothingClock : UIView
+@end
+@implementation UTNothingClock
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    NSNotificationCenter *nc=NSNotificationCenter.defaultCenter;
+    [nc removeObserver:self name:NSSystemClockDidChangeNotification object:nil];
+    [nc removeObserver:self name:UIApplicationDidBecomeActiveNotification object:nil];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(tick) object:nil];
+    if(!self.window)return;
+    for(NSString *name in @[NSSystemClockDidChangeNotification,UIApplicationDidBecomeActiveNotification])
+        [nc addObserver:self selector:@selector(clockChanged:) name:name object:nil];
+    [self tick];
+}
+- (void)clockChanged:(NSNotification *)note { [self tick]; }
+- (void)tick {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(tick) object:nil];
+    if(!self.window)return;
+    [self setNeedsDisplay];
+    [self performSelector:@selector(tick) withObject:nil afterDelay:60.05-fmod(NSDate.date.timeIntervalSince1970,60.)];
+}
+- (void)drawRect:(CGRect)dirty {
+    static const unsigned char glyph[10][7]={
+        {14,17,17,17,17,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},{30,1,1,14,1,1,30},
+        {2,6,10,18,31,2,2},{31,16,16,30,1,1,30},{14,16,16,30,17,17,14},{31,1,2,4,8,8,8},
+        {14,17,17,14,17,17,14},{14,17,17,15,1,1,14}};
+    NSDateComponents *time=[NSCalendar.currentCalendar components:NSCalendarUnitHour|NSCalendarUnitMinute fromDate:NSDate.date];
+    NSInteger digits[]={time.hour/10,time.hour%10,time.minute/10,time.minute%10};
+    CLDTheme *theme=CLDTheme.shared;
+    CGFloat size=MIN(self.bounds.size.width,self.bounds.size.height),step=size/21.;
+    [theme.textPrimary setFill];
+    [[UIBezierPath bezierPathWithOvalInRect:self.bounds] fill];
+    [theme.surface setFill];
+    UIBezierPath *dots=[UIBezierPath bezierPath];
+    for(int n=0;n<4;n++)for(int y=0;y<7;y++)for(int x=0;x<5;x++)
+        if(glyph[digits[n]][y] & (16>>x)){
+            CGFloat px=(x+5+6*(n%2))*step,py=(y+3+8*(n/2))*step;
+            [dots appendPath:[UIBezierPath bezierPathWithOvalInRect:CGRectMake(px,py,step*.76,step*.76)]];
+        }
+    [dots fill];[theme.nothingRed setFill];
+    [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(size*.5-step*.58,step,step*1.16,step*1.16)] fill];
+}
+@end
+
 @interface UTPanelWave : UIView
 @end
 @implementation UTPanelWave
@@ -356,7 +416,7 @@ static UIView *CLDPlank(CGFloat angle) {
 @interface CLDTimeWheel : UIViewController
 @property (nonatomic, copy) void (^done)(void);
 @property (nonatomic, strong) UIDatePicker *picker;
-@property (nonatomic, strong) UISwitch *any;
+@property (nonatomic, strong) CLDSealToggle *any;
 + (void)showFrom:(UIViewController *)from done:(void (^)(void))done;
 @end
 
@@ -387,8 +447,9 @@ static UIView *CLDPlank(CGFloat angle) {
     anyL.numberOfLines = 2;
     anyL.font = [t bodyFontOfSize:15 weight:UIFontWeightMedium];
     anyL.textColor = t.textPrimary;
-    self.any = [UISwitch new];
-    self.any.onTintColor = t.accentBright;
+    self.any = [CLDSealToggle new];
+    [self.any.widthAnchor constraintEqualToConstant:54].active=YES;
+    [self.any.heightAnchor constraintEqualToConstant:34].active=YES;
     self.any.on = st.anyTime;
     [self.any addTarget:self action:@selector(anyChanged) forControlEvents:UIControlEventValueChanged];
     self.picker = [UIDatePicker new];
@@ -482,7 +543,7 @@ static const NSInteger kGroupTag = 7707;
             if(grouped){
                 BOOL heading=row.tag==kGroupTag;
                 BOOL last=i+1==rows.count || rows[i+1].tag==kGroupTag;
-                CGFloat radius=CLDTheme.shared.design==CLDDesignTikTok?28:18;
+                CGFloat radius=CLDTheme.shared.design==CLDDesignExpressive?28:18;
                 row.tileTop=heading?radius:3;
                 row.tileBottom=last?radius:3;
                 row.tileFill=heading?[CLDTheme.shared.accentBright colorWithAlphaComponent:.16]:CLDTheme.shared.surface2;
@@ -548,7 +609,7 @@ static const NSInteger kGroupTag = 7707;
         id v = [CLDSettings.shared objectForKey:sp[1]];
         sl.value = [v respondsToSelector:@selector(floatValue)] ? [v floatValue] : (sp.count>5?[sp[5] floatValue]:1);
         sl.accessibilityLabel=sp[0];
-        if(t.design!=CLDDesignTikTok)sl.minimumTrackTintColor=t.accentBright;
+        if(t.design!=CLDDesignExpressive && t.design!=CLDDesignNothing)sl.minimumTrackTintColor=t.accentBright;
         [sl addTarget:self action:@selector(moved:) forControlEvents:UIControlEventValueChanged];
         [sl addTarget:self action:@selector(done:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
         [self addSubview:sl];
@@ -598,7 +659,7 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
     BOOL _pickingSettings;      // the open document picker is for «Импорт настроек», not a font
     BOOL _pickingEmoji;         // … or for «Шрифт эмодзи» → «Свой файл»
     CLDTileGrid *_grid;         // 0.70: the section tiles (drag to reorder, resize)
-    UIButton *_utBell;
+    UIButton *_utBell,*_utClose;
     BOOL _utEditing;
     NSHashTable<UIView *> *_utPanels;
     UIView *_utLift;
@@ -659,7 +720,7 @@ static NSMutableSet<NSString *> *gFnOpen;   // functions whose settings are open
         header.translatesAutoresizingMaskIntoConstraints=NO;
         [self.scroll addSubview:header];
         [self.scroll addSubview:self.search];
-        UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem];
+        UIButton *close=[UIButton buttonWithType:UIButtonTypeSystem];_utClose=close;
         [close setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
         close.accessibilityLabel=CLDL(@"Закрыть");
         [close addTarget:self action:@selector(cldClose) forControlEvents:UIControlEventTouchUpInside];
@@ -1320,7 +1381,7 @@ static AVAudioPlayer *gMeow;
     UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[title, spacer, mark, gear]];
     top.alignment = UIStackViewAlignmentCenter;
     top.spacing = 12;
-    CLDSegments *seg = [[CLDSegments alloc] initWithLabels:[self designNames] chosen:(CLDTheme.shared.design==CLDDesignTikTok ? 1 : CLDTheme.shared.winter ? 3 : CLDTheme.shared.design == CLDDesignNothing ? 2 : 0)];
+    CLDSegments *seg = [[CLDSegments alloc] initWithLabels:[self designNames] chosen:(CLDTheme.shared.winter ? 2 : CLDTheme.shared.design == CLDDesignNothing ? 1 : 0)];
     seg.onPick = ^(NSInteger i) { dispatch_async(dispatch_get_main_queue(), ^{ [ws applyDesign:i]; }); };
     [seg.heightAnchor constraintEqualToConstant:44].active = YES;
     UIStackView *all = [[UIStackView alloc] initWithArrangedSubviews:@[top, seg]];
@@ -1345,7 +1406,7 @@ static AVAudioPlayer *gMeow;
     };
     UIStackView *all = [[UIStackView alloc] initWithArrangedSubviews:@[
         pair([self quickToggle:@"eye.slash" title:CLDL(@"Призрак") key:@"feature.ghost"
-                         info:CLDL(@"Собеседник не видит, что ты прочитал сообщение, смотрел историю, заходил в профиль, печатаешь или в сети.")],
+                         info:@"Выбери, что скрывать. После «Прочитать всё» отметки о прочтении разрешены на 8 секунд. Скрытие просмотров видео отключает их добавление в историю."],
              [self quickToggle:@"speedometer" title:CLDL(@"Быстрый режим") key:@"perf.mode"
                          info:CLDL(@"Отключает эффекты UnityTok, анимации интерфейса и переходы между страницами. Видео продолжает воспроизводиться. После выключения настройки эффектов восстановятся.")]),
         pair([self quickToggle:@"forward.end.fill" title:CLDL(@"Пропуск спонсоров") key:@"sponsor.skip"
@@ -1364,16 +1425,16 @@ static AVAudioPlayer *gMeow;
     CLDTheme *t = CLDTheme.shared;
     // 2.1.24 (owner: «меню как у эталона 1:1»): Material 3 lists as the reference draws them — no card under them; every
     // row is a tile of its own, 2 pt apart, the list's ends with corners of 16 and the inner ones of 4.
-    BOOL m3 = (t.design == CLDDesignMaterial || t.design == CLDDesignTikTok);
+    BOOL m3 = (t.design == CLDDesignWinter || t.design == CLDDesignExpressive);
     CLDSurfaceView *card = [[CLDSurfaceView alloc] initWithRadius:m3 ? 16 : t.groupRadius];
     card.elevated = !m3;
     card.light = YES;   // 2.1.9: the menu's sections — Liquid Glass without a backdrop (see CLDSurfaceView)
-    card.bare = m3;
+    card.bare = m3 || t.design==CLDDesignNothing;
     card.translatesAutoresizingMaskIntoConstraints = NO;
 
     UIStackView *rowStack = [[UIStackView alloc] initWithArrangedSubviews:rows];
     rowStack.axis = UILayoutConstraintAxisVertical;
-    rowStack.spacing = t.design==CLDDesignTikTok?3:m3 ? 7 : 1;
+    rowStack.spacing = t.design==CLDDesignNothing?7:t.design==CLDDesignExpressive?3:m3 ? 7 : 1;
     rowStack.translatesAutoresizingMaskIntoConstraints = NO;
     [card.contentView addSubview:rowStack];
     [NSLayoutConstraint activateConstraints:@[
@@ -1385,18 +1446,22 @@ static AVAudioPlayer *gMeow;
     [rows enumerateObjectsUsingBlock:^(CLDRowView *row, NSUInteger i, BOOL *stop) {
         CGFloat h = [row respondsToSelector:@selector(preferredHeight)] ? [row preferredHeight] : t.rowHeight;
         [row.heightAnchor constraintEqualToConstant:h].active = YES;
-        row.showSeparator = (i > 0) && !m3;
+        row.showSeparator = (i > 0) && !m3 && t.design!=CLDDesignNothing;
+        if(t.design==CLDDesignNothing && [row respondsToSelector:@selector(setTileFill:)]) {
+            row.tileFill=t.surface;
+            row.tileTop=row.tileBottom=(row.below || row.preview)?18:MIN(28,h*.5);
+        }
         if (m3 && [row respondsToSelector:@selector(setTileFill:)]) {
-            row.tileFill = t.design==CLDDesignTikTok?UTPanelTone(row.isOn?.23:.105):i%2 ? t.surface2 : t.surface;
-            if(t.design!=CLDDesignTikTok && !row.below && !row.preview) {
+            row.tileFill = t.design==CLDDesignExpressive?UTPanelTone(row.isOn?.23:.105):i%2 ? t.surface2 : t.surface;
+            if(t.design!=CLDDesignExpressive && !row.below && !row.preview) {
                 row.layer.borderWidth=.65;
                 row.layer.borderColor=[t.accentBright colorWithAlphaComponent:.15].CGColor;
                 row.layer.cornerRadius=UTCornerRadius(20);
                 row.layer.cornerCurve=kCACornerCurveContinuous;
                 [self utFloat:row index:i];
             }
-            row.tileTop = t.design==CLDDesignTikTok?(i==0?26:5):20;
-            row.tileBottom = t.design==CLDDesignTikTok?(i+1==rows.count?26:5):20;
+            row.tileTop = t.design==CLDDesignExpressive?(i==0?26:5):20;
+            row.tileBottom = t.design==CLDDesignExpressive?(i+1==rows.count?26:5):20;
         }
         [row addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(rowLongPressed:)]];
     }];
@@ -1544,7 +1609,7 @@ static AVAudioPlayer *gMeow;
 + (NSDictionary<NSString *, NSString *> *)rowDetails {
     return @{
         @"feature.accentTint": CLDL(@"Перекрашивает элементы TikTok в цвет акцента мода: лайк, кнопку подписки, полосу перемотки (волной) и т. п."),
-        @"feature.m3TabBar": CLDL(@"Нижняя панель в виде капсулы Material 3: активная вкладка раскрывается с подписью. Применяется после перезапуска TikTok."),
+        @"feature.m3TabBar": CLDL(@"Нижняя панель в стиле выбранной темы, активная вкладка раскрывается с подписью. Применяется после перезапуска TikTok."),
         @"feature.m3Profile": CLDL(@"Счётчики и описание профиля на плашках в тонах акцента, кнопки «Изменить» и «Поделиться» капсулами, аватарку можно поставить слева или справа. Применяется сразу."),
         @"feature.downloads": CLDL(@"«Поделиться» → «Скачать» открывает меню мода: видео или фото без водяного знака, аудио или скачивание как в TikTok. В историях появляется своя кнопка «Скачать»."),
         @"feature.hideAds": CLDL(@"Видео с пометкой «Реклама» не попадают в ленты."),
@@ -1554,8 +1619,8 @@ static AVAudioPlayer *gMeow;
         @"mood.feed": CLDL(@"Пока выбрано настроение (не «Обычный»), мод смотрит хэштеги и описание видео в ленте «Для вас» и пролистывает ролики, где нет слов этого настроения — в любых формах и на русском, украинском и английском (например, для «Грустного»: #грусть, #грустное, #sad, #тоска, #одиночество…). Если подходящих долго нет, мод предложит открыть страницу хэштега. Профили, поиск и страницы хэштегов не трогаются."),
         @"comments.repost": CLDL(@"TikTok включает репост комментариев не всем. Мод отвечает экспериментам TikTok «включено», и в меню долгого нажатия на комментарий появляется «Репост». Если окно репостов начнёт вылетать — выключи. Применяется после перезапуска."),
         @"feature.profileBanner": CLDL(@"Включает функцию TikTok «фон профиля»: «Изменить профиль» → фон. Баннер видят все. После перезапуска."),
-        @"feature.ghost": CLDL(@"Собеседник не видит, что ты прочитал сообщение, смотрел историю, заходил в профиль, печатаешь или в сети."),
-        @"feature.keepDeleted": CLDL(@"Сообщения, которые собеседник удалил у всех, остаются у тебя в чате полупрозрачными."),
+        @"feature.ghost": @"Выбери, что скрывать. После «Прочитать всё» отметки о прочтении разрешены на 8 секунд. Скрытие просмотров видео отключает их добавление в историю.",
+        @"feature.keepDeleted": @"Полученные сообщения остаются полупрозрачными после отмены. В фоне это работает при доставке данных iOS, после запуска — при синхронизации, если текст или вложение ещё доступны.",
         @"feature.regionSpoof": CLDL(@"Выбранная страна применяется к запросам TikTok, данным оператора, локали и часовому поясу после перезапуска. Показ контента зависит от сервера. При выключенной подмене обработчики региона не устанавливаются."),
         @"feature.streak": CLDL(@"Когда огонёк ждёт твоего сообщения, мод сам отправляет текст огонька людям из списка «Кому продлевать» (по умолчанию включены все, выключить можно каждого). Отправка идёт, только пока TikTok открыт: в фоне iOS не даёт ему работать."),
         @"fun.zeroG": CLDL(@"Встряхни телефон — все элементы интерфейса разлетятся и будут плавать, следуя наклону телефона. Встряхни ещё раз — всё плавно вернётся на место."),
@@ -1563,15 +1628,13 @@ static AVAudioPlayer *gMeow;
         @"avatar.border": CLDL(@"Тонкий контур по форме аватарки."),
         @"avatar.banners": CLDL(@"Фон шапки профиля тоже обрезается по форме аватарки."),
         kFlagOLED: CLDL(@"Кнопки и подпись над видео и нижняя панель раз в 20 секунд сдвигаются на пару точек, а через 4 секунды без касаний становятся тусклее. Список и свайпы не двигаются. Коснись экрана, и яркость вернётся."),
-        @"feature.accentSurfaces": CLDL(@"Фоны, серые плашки, кнопки и чипы TikTok (профиль, комментарии, входящие) — в светлых или тёмных тонах акцента. Текст не меняется. Полностью — после перезапуска."),
+        @"feature.accentSurfaces": CLDL(@"Фоны, серые плашки, кнопки и чипы TikTok (профиль, входящие) — в светлых или тёмных тонах акцента. Фон комментариев и настроек следует теме TikTok. Текст не меняется. Полностью — после перезапуска."),
         @"feature.videoMeta": CLDL(@"Рядом с ником автора на любом видео — сколько ему и флаг страны, откуда оно выложено. На видео из профиля заменяет надпись TikTok «· N назад»."),
         @"feature.roundCovers": CLDL(@"Обложки видео в профилях, поиске и других списках — со скруглёнными углами. Степень скругления — строкой ниже."),
-        @"feature.readAll": CLDL(@"Зажми вкладку «Входящие» — мод предложит прочитать все уведомления и чаты на сервере, чтобы счётчик не висел. Работает и с режимом призрака: на время чтения он отступает."),
+        @"feature.readAll": CLDL(@"Зажми вкладку «Входящие» — мод предложит прочитать все уведомления и чаты на сервере, чтобы счётчик не висел. Работает и с режимом призрака: отправляется только отметка о прочтении."),
         @"comments.translateAll": @"Нажми кнопку перевода в шапке комментариев. TikTok переведёт загруженные комментарии и новые ответы при прокрутке. Нажми ещё раз для возврата оригиналов.",
-        @"profile.quickSwitch": @"Удерживай нижнюю вкладку «Профиль», чтобы открыть список уже добавленных аккаунтов TikTok.",
         @"feed.fastStart": @"При запуске UnityTok раньше начинает штатную предзагрузку рекомендаций. Эффект зависит от сети. В режиме энергосбережения предзагрузка не запускается.",
         @"oled.blackUI": @"Меняет нейтральные фоны интерфейса на чистый чёрный. Видео, фотографии и акцентные цвета сохраняются.",
-        @"oled.blackKeyboard": @"Запрашивает тёмную клавиатуру и затемняет её фон. Внешние клавиатуры и системные окна могут использовать собственную тему.",
         @"profile.gradient": @"Окрашивает имя и @username только на этом устройстве. Выбор любого из трёх цветов включает свою палитру. Можно менять скорость и направление или оставить цвета неподвижными.",
         @"video.backdrop": CLDL(@"Выбери цветное свечение Ambient или размытую копию кадра на полях видео."),
         @"feed.smartPause": CLDL(@"Когда проводные или Bluetooth-наушники отключаются, текущий ролик в ленте ставится на паузу. При подключении он не запустится сам. Снятие одного наушника без отключения звука зависит от датчиков гарнитуры."),
@@ -1581,7 +1644,7 @@ static AVAudioPlayer *gMeow;
         @"ut.eye": @"Глаз вверху ленты включает простой экран TikTok. Вкладки, поиск, описание и боковые кнопки скрываются, управление видео остаётся. Листай ролики и фотографии. Номер фото виден по центру над полосой просмотра. Нажми глаз ещё раз или нажми крестик, чтобы вернуть интерфейс.",
         @"feed.nextPart": @"Для роликов с номером части в описании или субтитрах UnityTok проверяет публикации автора. Если совпадения нет, кнопка открывает поиск TikTok по названию.",
         @"settings.spinChips": CLDL(@"Фигура рядом с включённым переключателем делает один оборот за 18 секунд. При выключении вращение останавливается."),
-        @"settings.expandCards": CLDL(@"В Material Old, Material New и NewYear UI подраздел раскрывается из нажатой карточки. Уменьшение движения в iOS отключает эффект."),
+        @"settings.expandCards": CLDL(@"В Material Expressive и NewYear UI подраздел раскрывается из нажатой карточки. Уменьшение движения в iOS отключает эффект."),
         @"settings.touchWave": CLDL(@"При касании строки или переключателя по ней расходится мягкая волна выбранного акцента."),
         @"winter.snow": CLDL(@"Лёгкий снег поверх приложения только в новогодней теме. При уменьшении движения он отключается."),
         @"feed.cleanScreen": CLDL(@"Без касаний выбранные элементы ленты постепенно становятся прозрачнее. Касание или пролистывание сразу возвращает интерфейс. Задержку, видимость и список элементов можно поменять под переключателем."),
@@ -1651,7 +1714,7 @@ static AVAudioPlayer *gMeow;
         CLDL(@"Оформление"):        @[@"paintpalette.fill", CLDL(@"акцент, таббар, шрифт, движение")],
         CLDL(@"Профиль"):           @[@"person.crop.circle.fill", CLDL(@"вид профиля, аватар, репосты")],
         CLDL(@"Лента и видео"):     @[@"play.rectangle.fill", CLDL(@"загрузки, лента, обложки, регион")],
-        CLDL(@"Чаты"):              @[@"bubble.left.and.bubble.right.fill", CLDL(@"входящие, папки, комментарии")],
+        CLDL(@"Чаты"):              @[@"bubble.left.and.bubble.right.fill", CLDL(@"входящие и комментарии")],
         CLDL(@"Функции"):           @[@"square.grid.2x2.fill", CLDL(@"загрузки, реклама, обложки")],
         CLDL(@"Приватность"):       @[@"eye.slash.fill", CLDL(@"призрак, удалённые сообщения")],
         CLDL(@"Анимация печати"):   @[@"character.cursor.ibeam", CLDL(@"стиль и скорость")],
@@ -1660,7 +1723,7 @@ static AVAudioPlayer *gMeow;
         CLDL(@"Аватар"):            @[@"person.crop.circle.fill", CLDL(@"форма, обводка, кольца")],
         CLDL(@"Иконка приложения"): @[@"app.badge.fill", CLDL(@"иконка на экране «Домой»")],
         CLDL(@"Шрифт"):             @[@"textformat", CLDL(@"семейство и размер")],
-        CLDL(@"Что нового"): @[@"list.bullet.rectangle.portrait", CLDL(@"активные установки и история версий")],
+        CLDL(@"Что нового"): @[@"list.bullet.rectangle.portrait", CLDL(@"история версий")],
         CLDL(@"Развлечения"): @[@"sparkles", CLDL(@"юники, лаги и скримеры")],
         CLDL(@"Скрытие интерфейса"): @[@"eye.slash.circle.fill", CLDL(@"Tako, вкладки сверху")],
 
@@ -1695,7 +1758,8 @@ static AVAudioPlayer *gMeow;
     if(to<0 || to>=keys.count || from>=keys.count || from==to)return;
     NSString *key=keys[from];[keys removeObjectAtIndex:from];[keys insertObject:key atIndex:to];
     if(!quick)for(NSUInteger i=0;i<keys.count;i++)keys[i]=_utSectionIDs[keys[i]]?:keys[i];
-    [CLDSettings.shared setObject:keys.copy forKey:quick?UTQuickOrder:@"ut.section.order"];
+    if(quick)UTStoreVisibleOrder(keys,_utQuickCatalog);
+    else [CLDSettings.shared setObject:keys.copy forKey:@"ut.section.order"];
     [[UISelectionFeedbackGenerator new] selectionChanged];
     CGPoint offset=self.scroll.contentOffset;
     [self rebuild];[self.view layoutIfNeeded];
@@ -1764,9 +1828,9 @@ static AVAudioPlayer *gMeow;
     editor.saved=^{[weak rebuild];};
     UINavigationController *nav=[[UINavigationController alloc]initWithRootViewController:editor];
     nav.modalPresentationStyle=UIModalPresentationPageSheet;
-    nav.overrideUserInterfaceStyle=self.traitCollection.userInterfaceStyle;
+    nav.overrideUserInterfaceStyle=CLDTheme.shared.design==CLDDesignNothing?UIUserInterfaceStyleUnspecified:self.traitCollection.userInterfaceStyle;
     nav.sheetPresentationController.prefersGrabberVisible=YES;
-    nav.sheetPresentationController.preferredCornerRadius=30;
+    nav.sheetPresentationController.preferredCornerRadius=CLDTheme.shared.design==CLDDesignNothing?20:30;
     [self presentViewController:nav animated:UTFeel()!=2 completion:nil];
 }
 - (void)utFloat:(UIView *)view index:(NSUInteger)index {
@@ -1790,12 +1854,11 @@ static AVAudioPlayer *gMeow;
 - (UIView *)utTile:(CLDRowView *)row index:(NSUInteger)i {
     CLDTheme *theme=CLDTheme.shared;
     BOOL mono=theme.design==CLDDesignNothing;
-    BOOL material=theme.design==CLDDesignMaterial;
     static uint32_t seed;
     static dispatch_once_t once;
     dispatch_once(&once,^{seed=arc4random();});
     NSUInteger variant=(seed ^ self.page.hash ^ self.subpage.hash ^ ((i/2)*2654435761u))%3;
-    BOOL light=theme.design==CLDDesignTikTok ? (row.onToggle?row.isOn:(i%4==0)) : material && (i%5==1||i%5==3);
+    BOOL light=theme.design==CLDDesignExpressive ? (row.onToggle?row.isOn:(i%4==0)) : NO;
     UIColor *fg=light?theme.accentPillFg:theme.textPrimary;
     UIControl *tile=[UIControl new];
     tile.layer.cornerCurve=kCACornerCurveContinuous;
@@ -1823,7 +1886,7 @@ static AVAudioPlayer *gMeow;
     UIStackView *labels=[[UIStackView alloc]initWithArrangedSubviews:@[title,sub]];
     labels.axis=UILayoutConstraintAxisVertical;labels.spacing=3;labels.userInteractionEnabled=NO;
     UIButton *info=[UIButton buttonWithType:UIButtonTypeSystem];
-    [info setImage:[UIImage systemImageNamed:@"info.circle.fill"] forState:UIControlStateNormal];
+    [info setImage:UTSwitchArt(mono,YES,YES,NO,21) forState:UIControlStateNormal];
     info.tintColor=theme.accentBright;
     if(light){info.backgroundColor=theme.bg;info.layer.cornerRadius=22;}
     info.accessibilityLabel=[@"Подробнее · " stringByAppendingString:row.titleText?:@""];
@@ -1849,6 +1912,8 @@ static AVAudioPlayer *gMeow;
         CLDSettingsViewController *owner=weak;if(!owner || owner->_utEditing)return;
         if(quick){[weak openFunctionPage:[@"fn:" stringByAppendingString:row.titleText]];return;}
         if(weak.subpage){
+            void (^pick)(void)=objc_getAssociatedObject(row,&utDirectPicker);
+            if(pick && !row.onToggle && !row.disclosure){pick();return;}
             CLDSettingsViewController *page=[CLDSettingsViewController new];
             page.page=weak.page;page.subpage=weak.subpage;page.utFunction=row.titleText;
             page.contextAweme=weak.contextAweme;page.uiSnapshot=weak.uiSnapshot;
@@ -1859,26 +1924,17 @@ static AVAudioPlayer *gMeow;
     if(!hasSwitch || options)[tile addAction:[UIAction actionWithHandler:open] forControlEvents:UIControlEventTouchUpInside];
     if(settings){
         info.accessibilityLabel=[@"Настройки · " stringByAppendingString:row.titleText?:@""];
-        [info setImage:[UIImage systemImageNamed:@"slider.horizontal.3"] forState:UIControlStateNormal];
+        [info setImage:mono?UTNothingGlyph(UTGlyphSettings):[UIImage systemImageNamed:@"slider.horizontal.3"] forState:UIControlStateNormal];
         [info addAction:[UIAction actionWithHandler:open] forControlEvents:UIControlEventTouchUpInside];
     }else if(!hasSwitch)[info addAction:[UIAction actionWithHandler:^(UIAction *a){[weak showDetailOf:row];}] forControlEvents:UIControlEventTouchUpInside];
     if(hasSwitch){
         sub.text=row.subtitleText;
         sub.numberOfLines=2;sub.lineBreakMode=NSLineBreakByTruncatingTail;
     }
-    if(material && !hasSwitch){
-        tile.layer.cornerRadius=22+variant*4;
-        UIView *disc=[UIView new];disc.translatesAutoresizingMaskIntoConstraints=NO;disc.userInteractionEnabled=NO;
-        disc.layer.cornerRadius=27;disc.layer.cornerCurve=kCACornerCurveContinuous;
-        disc.backgroundColor=[fg colorWithAlphaComponent:.11];
-        [tile insertSubview:disc belowSubview:art];
-        [NSLayoutConstraint activateConstraints:@[[disc.centerXAnchor constraintEqualToAnchor:art.centerXAnchor],[disc.centerYAnchor constraintEqualToAnchor:art.centerYAnchor],[disc.widthAnchor constraintEqualToConstant:72],[disc.heightAnchor constraintEqualToConstant:72]]];
-        disc.transform=CGAffineTransformMakeRotation(.58);
-        art.tintColor=[fg colorWithAlphaComponent:.58];art.transform=CGAffineTransformMakeScale(.55,.55);
-    }else if(theme.design==CLDDesignTikTok || hasSwitch){
-        tile.layer.cornerRadius=23;
-        tile.backgroundColor=UTPanelTone(quick?(row.isOn?.65:.19):row.onToggle?(row.isOn?.58:.19):(i%3==0?.54:.34));
-        title.textColor=UTPanelInk(tile.backgroundColor);
+    if(theme.design==CLDDesignExpressive || hasSwitch || mono){
+        tile.layer.cornerRadius=mono?16:23;
+        tile.backgroundColor=mono?theme.surface:UTPanelTone(quick?(row.isOn?.65:.19):row.onToggle?(row.isOn?.58:.19):(i%3==0?.54:.34));
+        title.textColor=mono?theme.textPrimary:UTPanelInk(tile.backgroundColor);
         sub.textColor=[title.textColor colorWithAlphaComponent:.87];
         info.backgroundColor=UIColor.clearColor;
         info.tintColor=[title.textColor colorWithAlphaComponent:.72];
@@ -1903,10 +1959,15 @@ static AVAudioPlayer *gMeow;
                 row.on=on;
                 row.onToggle(on);
                 [weakToggle setOn:on animated:UTFeel()!=2];
-                UIColor *back=UTPanelTone(on?.65:.19);
+                UIColor *back=mono?theme.surface:UTPanelTone(on?.65:.19);
                 weakToggle.accessibilityValue=on?CLDL(@"Включено"):CLDL(@"Выключено");
                 [UIView animateWithDuration:UTTime(.2) animations:^{
                     weakTile.backgroundColor=back;
+                    if(mono){
+                        art.backgroundColor=on?theme.textPrimary:theme.surface2;
+                        art.tintColor=on?theme.surface:theme.textPrimary;
+                        return;
+                    }
                     title.textColor=UTPanelInk(back);
                     sub.textColor=[title.textColor colorWithAlphaComponent:.87];
                     art.tintColor=[title.textColor colorWithAlphaComponent:.14];
@@ -1930,6 +1991,29 @@ static AVAudioPlayer *gMeow;
         wash.backgroundColor=UIColor.clearColor;
         title.font=[theme displayFontOfSize:quick?15:17 weight:UIFontWeightBold];
         sub.font=[theme bodyFontOfSize:12 weight:UIFontWeightRegular];
+        if(mono){
+            tile.layer.cornerRadius=quick?26:19;
+            title.font=[UIFont systemFontOfSize:quick?15:16 weight:UIFontWeightSemibold];
+            sub.textColor=theme.textMuted;
+            art.transform=CGAffineTransformIdentity;
+            art.userInteractionEnabled=NO;
+            art.contentMode=UIViewContentModeCenter;
+            art.image=UTNothingTileGlyph(row.symbolName) ?: art.image;
+            art.preferredSymbolConfiguration=[UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium];
+            art.backgroundColor=hasSwitch && row.isOn?theme.textPrimary:theme.surface2;
+            art.tintColor=hasSwitch && row.isOn?theme.surface:theme.textPrimary;
+            art.layer.cornerRadius=18;art.clipsToBounds=YES;
+            for(NSLayoutConstraint *constraint in [tile.constraints arrayByAddingObjectsFromArray:art.constraints]){
+                if(constraint.firstItem!=art)continue;
+                if(constraint.firstAttribute==NSLayoutAttributeWidth)constraint.constant=36;
+                if(constraint.firstAttribute==NSLayoutAttributeTrailing)constraint.active=NO;
+                if(constraint.firstAttribute==NSLayoutAttributeTop)constraint.constant=10;
+            }
+            if(hasSwitch && !options && !(_utEditing && !self.page))[art.leadingAnchor constraintEqualToAnchor:tile.leadingAnchor constant:12].active=YES;
+            else if(hasSwitch)art.hidden=YES;
+            else [art.trailingAnchor constraintEqualToAnchor:tile.trailingAnchor constant:-12].active=YES;
+            [labels.topAnchor constraintGreaterThanOrEqualToAnchor:tile.topAnchor constant:55].active=YES;
+        }else{
         art.tintColor=[title.textColor colorWithAlphaComponent:.14];
         art.transform=CGAffineTransformMakeRotation(-.29);
         for(NSLayoutConstraint *constraint in [tile.constraints arrayByAddingObjectsFromArray:art.constraints]){
@@ -1939,6 +2023,7 @@ static AVAudioPlayer *gMeow;
             if(constraint.firstAttribute==NSLayoutAttributeTop)constraint.active=NO;
         }
         [art.bottomAnchor constraintEqualToAnchor:tile.bottomAnchor constant:14].active=YES;
+        }
     }
     info.hidden=hasSwitch && !options;
     if(settings){
@@ -1948,7 +2033,10 @@ static AVAudioPlayer *gMeow;
         for(NSLayoutConstraint *constraint in tile.constraints)
             if(constraint.firstItem==labels && constraint.firstAttribute==NSLayoutAttributeTop && constraint.secondItem==tile)constraint.constant=55;
     }
-    if(_utEditing && !self.page)[self utEditPanel:tile index:i quick:quick];
+    if(_utEditing && !self.page){
+        if(hasSwitch || !mono)art.hidden=YES;
+        [self utEditPanel:tile index:i quick:quick];
+    }
     else [self utFloat:tile index:i];
     return tile;
 }
@@ -2008,10 +2096,12 @@ static AVAudioPlayer *gMeow;
     UILabel *version=[UILabel new];version.textColor=ink;
     version.font=[theme bodyFontOfSize:13 weight:UIFontWeightSemibold];
     version.text=[NSString stringWithFormat:@"%@  ·  TikTok %@",CLDVersionString(),CLD_TIKTOK_VERSION];
+    version.adjustsFontSizeToFitWidth=YES;version.minimumScaleFactor=.72;
     status.textColor=[ink colorWithAlphaComponent:.83];
     status.textAlignment=NSTextAlignmentCenter;
     status.font=[theme bodyFontOfSize:11 weight:UIFontWeightMedium];
     for(UIView *v in @[brand,version]){v.translatesAutoresizingMaskIntoConstraints=NO;[cover addSubview:v];}
+    [version.widthAnchor constraintLessThanOrEqualToAnchor:cover.widthAnchor constant:-22].active=YES;
     banner.translatesAutoresizingMaskIntoConstraints=NO;
     [NSLayoutConstraint activateConstraints:@[
         [banner.leadingAnchor constraintEqualToAnchor:cover.leadingAnchor],[banner.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor],
@@ -2047,62 +2137,88 @@ static AVAudioPlayer *gMeow;
         UIView *cover=[UIView new];
         CLDTheme *theme=CLDTheme.shared;
         UIColor *ink=theme.accentBright;
-        BOOL expressive=theme.design==CLDDesignTikTok;
+        BOOL expressive=theme.design==CLDDesignExpressive;
         BOOL dots=theme.design==CLDDesignNothing;
         cover.backgroundColor=dots?theme.surface:[ink colorWithAlphaComponent:theme.winter?.18:expressive?.31:.24];
         cover.layer.cornerRadius=theme.cardRadius;
-        if(dots){cover.layer.borderColor=ink.CGColor;cover.layer.borderWidth=1;}
-        if(expressive)cover.layer.maskedCorners=kCALayerMinXMinYCorner|kCALayerMaxXMinYCorner|kCALayerMinXMaxYCorner;
+        BOOL preview=[CLDVersionString() localizedCaseInsensitiveContainsString:@"pre-release"];
+        BOOL beta=preview || [CLDVersionString() localizedCaseInsensitiveContainsString:@"beta"];
         cover.layer.cornerCurve=kCACornerCurveContinuous;cover.clipsToBounds=YES;
-        [cover.heightAnchor constraintEqualToConstant:expressive?112:158].active=YES;
+        [cover.heightAnchor constraintEqualToConstant:119].active=YES;
         [self.stack addArrangedSubview:cover];
-        NSString *base=@"";
         UILabel *hero=[UILabel new];hero.text=@"Проверка…";
-        hero.font=[theme bodyFontOfSize:13 weight:UIFontWeightSemibold];hero.textColor=theme.textPrimary;
-        hero.adjustsFontSizeToFitWidth=YES;hero.minimumScaleFactor=.7;
+        hero.font=[theme bodyFontOfSize:12 weight:UIFontWeightMedium];hero.textColor=theme.textMuted;
+        BOOL compactStatus=dots && ping && UIScreen.mainScreen.bounds.size.width<400;
+        hero.numberOfLines=compactStatus?2:1;
+        hero.adjustsFontSizeToFitWidth=!compactStatus;hero.minimumScaleFactor=.66;
         hero.translatesAutoresizingMaskIntoConstraints=NO;[cover addSubview:hero];
-        [NSLayoutConstraint activateConstraints:@[[hero.leadingAnchor constraintEqualToAnchor:cover.leadingAnchor constant:20],[hero.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor constant:-12],[hero.bottomAnchor constraintEqualToAnchor:cover.bottomAnchor constant:-16]]];
+        [NSLayoutConstraint activateConstraints:@[[hero.leadingAnchor constraintEqualToAnchor:cover.leadingAnchor constant:16],[hero.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor constant:dots?-104:expressive?-16:-80],[hero.bottomAnchor constraintEqualToAnchor:cover.bottomAnchor constant:compactStatus?-8:-15]]];
         if(expressive){
             [self utDashboardCover:cover status:hero];
-
         }else{
-            UILabel *title=[UILabel new];title.frame=CGRectMake(19,15,184,46);
-            title.font=[theme displayFontOfSize:34 weight:UIFontWeightHeavy];title.text=@"UnityTok";title.textColor=theme.textPrimary;
-            [cover addSubview:title];
-            UIImageView *logo=[[UIImageView alloc]initWithImage:UTCoverMark(theme.textPrimary)];
-            logo.backgroundColor=[theme.bg colorWithAlphaComponent:.32];
-            logo.clipsToBounds=YES;logo.layer.cornerRadius=dots?14:expressive?40:26;
-            title.adjustsFontSizeToFitWidth=YES;title.minimumScaleFactor=.72;
-            title.translatesAutoresizingMaskIntoConstraints=NO;
-            logo.translatesAutoresizingMaskIntoConstraints=NO;logo.contentMode=UIViewContentModeScaleAspectFit;
-            [cover addSubview:logo];
-            [NSLayoutConstraint activateConstraints:@[
-                [logo.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor constant:-16],
-                [logo.centerYAnchor constraintEqualToAnchor:cover.centerYAnchor constant:-6],
-                [logo.widthAnchor constraintEqualToAnchor:cover.widthAnchor multiplier:.24],
-                [logo.heightAnchor constraintEqualToAnchor:logo.widthAnchor],
-                [title.leadingAnchor constraintEqualToAnchor:cover.leadingAnchor constant:19],
-                [title.trailingAnchor constraintEqualToAnchor:logo.leadingAnchor constant:-6],
-                [title.centerYAnchor constraintEqualToAnchor:cover.topAnchor constant:39]]];
-            NSArray *parts=[CLDVersionString() componentsSeparatedByString:@" "];
-            CGFloat x=19;
-            for(NSString *word in @[parts.firstObject,parts.count>1?[CLDVersionString() substringFromIndex:[parts.firstObject length]+1]:@"release"]){
-                UILabel *chip=[UILabel new];chip.text=word;chip.textAlignment=NSTextAlignmentCenter;
-                chip.backgroundColor=[theme.bg colorWithAlphaComponent:.52];chip.textColor=ink;
-                chip.layer.cornerRadius=14;chip.clipsToBounds=YES;chip.font=[theme bodyFontOfSize:14 weight:UIFontWeightBold];
-                [chip sizeToFit];chip.frame=CGRectMake(x,72,chip.bounds.size.width+24,28);x=CGRectGetMaxX(chip.frame)+6;[cover addSubview:chip];
+            UILabel *title=[UILabel new],*version=[UILabel new];
+            title.text=@"UnityTok";title.font=[theme displayFontOfSize:30 weight:UIFontWeightBold];title.textColor=theme.textPrimary;
+            version.text=[NSString stringWithFormat:@"%@  ·  TikTok %@",CLDVersionString(),CLD_TIKTOK_VERSION];
+            version.font=dots?[UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightMedium]:[theme bodyFontOfSize:13 weight:UIFontWeightSemibold];
+            version.textColor=theme.textPrimary;
+            UIView *widget=dots?[UTNothingClock new]:[[UIImageView alloc]initWithImage:UTCoverMark(ink)];
+            widget.backgroundColor=UIColor.clearColor;
+            widget.contentMode=dots?UIViewContentModeRedraw:UIViewContentModeScaleAspectFit;
+            widget.translatesAutoresizingMaskIntoConstraints=NO;
+            [cover addSubview:widget];
+            for(UILabel *l in @[title,version]){
+                l.translatesAutoresizingMaskIntoConstraints=NO;
+                l.adjustsFontSizeToFitWidth=YES;l.minimumScaleFactor=.62;
+                [cover addSubview:l];
+                [l.leadingAnchor constraintEqualToAnchor:cover.leadingAnchor constant:16].active=YES;
+                [l.trailingAnchor constraintEqualToAnchor:widget.leadingAnchor constant:-6].active=YES;
             }
+            [NSLayoutConstraint activateConstraints:@[
+                [title.topAnchor constraintEqualToAnchor:cover.topAnchor constant:13],
+                [version.topAnchor constraintEqualToAnchor:cover.topAnchor constant:57],
+                [widget.widthAnchor constraintEqualToConstant:dots?84:60],
+                [widget.heightAnchor constraintEqualToAnchor:widget.widthAnchor],
+                [widget.trailingAnchor constraintEqualToAnchor:cover.trailingAnchor constant:-14],
+                [widget.centerYAnchor constraintEqualToAnchor:cover.centerYAnchor]]];
         }
         __weak UILabel *weakHero=hero;
-        CFTimeInterval start=CACurrentMediaTime();
-        NSURLRequest *request=[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://unitystore-118.nity-ok.workers.dev/latest"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:6];
-        [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *res,NSError *error){
-            double ms=(CACurrentMediaTime()-start)*1000;
-            id info=data.length && data.length<8192?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
-            id build=[info isKindOfClass:NSDictionary.class]?info[@"build"]:nil;
-            NSString *status=[build isKindOfClass:NSNumber.class]?([build integerValue]>CLD_BUILD?@"Доступно обновление":@"Стабильных обновлений нет"):@"Нет данных";
-            dispatch_async(dispatch_get_main_queue(),^{weakHero.text=[base stringByAppendingString:ping && !error?[status stringByAppendingFormat:@"   ·   %.0f мс",ms]:status];});
-        }] resume];
+        __block NSString *status=preview?@"Используется пререлиз":beta?@"Используется бета-версия":@"Проверка…";
+        __block NSString *delay=ping?@"  ·  TikTok …":@"";
+        void (^render)(void)=^{
+            NSString *suffix=compactStatus?[delay stringByReplacingOccurrencesOfString:@"  ·  " withString:@"\n"]:delay;
+            weakHero.text=[status stringByAppendingString:suffix];
+        };
+        render();
+        if(!beta){
+            NSURLRequest *request=[NSURLRequest requestWithURL:[NSURL URLWithString:@"https://unitystore-118.nity-ok.workers.dev/latest"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:6];
+            [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *res,NSError *error){
+                id info=!error && data.length && data.length<8192?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
+                id build=[info isKindOfClass:NSDictionary.class]?info[@"build"]:nil;
+                dispatch_async(dispatch_get_main_queue(),^{
+                    status=[build isKindOfClass:NSNumber.class]?([build integerValue]>CLD_BUILD?@"Доступно обновление":@"Стабильных обновлений нет"):@"Нет данных";
+                    render();
+                });
+            }] resume];
+        }
+        if(ping){
+            static CFTimeInterval measuredAt;
+            static NSString *cached;
+            if(cached && CACurrentMediaTime()-measuredAt<30){delay=cached;render();}
+            else{
+                NSMutableURLRequest *probe=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://www.tiktok.com/robots.txt"] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:5];
+                probe.HTTPMethod=@"HEAD";probe.HTTPShouldHandleCookies=NO;
+                CFTimeInterval start=CACurrentMediaTime();
+                [[NSURLSession.sharedSession dataTaskWithRequest:probe completionHandler:^(NSData *data,NSURLResponse *res,NSError *error){
+                    double ms=(CACurrentMediaTime()-start)*1000;
+                    NSInteger code=[res isKindOfClass:NSHTTPURLResponse.class]?[(NSHTTPURLResponse *)res statusCode]:0;
+                    BOOL ok=!error && code>=200 && code<400 && [res.URL.host.lowercaseString isEqual:@"www.tiktok.com"];
+                    dispatch_async(dispatch_get_main_queue(),^{
+                        delay=ok?[NSString stringWithFormat:@"  ·  TikTok %.0f мс",ms]:@"  ·  TikTok —";
+                        cached=delay;measuredAt=CACurrentMediaTime();render();
+                    });
+                }] resume];
+            }
+        }
     }
     [self utDashboardSwitches];
     NSArray *defaults=@[@"Лента и видео",@"Чаты",@"Приватность",@"Огонёк",@"Оформление",@"Профиль",@"Развлечения",@"Что нового",@"Настройки мода",@"Разделы"];
@@ -2240,9 +2356,8 @@ static AVAudioPlayer *gMeow;
 // each opening of the menu.
 // The design system chosen (from its tiles or its list): the whole menu in it at once.
 - (void)applyDesign:(NSInteger)index {
-    if(index<0||index>3)return;
-    index=(NSInteger[]){0,3,1,2}[index];
-    CLDDesign design = index==3 ? CLDDesignTikTok : index == 1 ? CLDDesignNothing : CLDDesignMaterial;
+    if(index<0 || index>=3)return;
+    CLDDesign design=(CLDDesign[]){CLDDesignExpressive,CLDDesignNothing,CLDDesignWinter}[index];
     if (design == CLDTheme.shared.design && CLDTheme.shared.winter == (index == 2)) return;
     if (index == 2) {
         [CLDSettings.shared setInteger:[CLDSettings.shared integerForKey:@"like.anim"] forKey:@"like.beforeWinter"];
@@ -2260,8 +2375,8 @@ static AVAudioPlayer *gMeow;
 }
 - (CLDRowView *)designTilesRow {
     NSMutableArray *pics = [NSMutableArray array];
-    for (NSInteger i = 0; i < 4; i++) { UIImage *p = [self designPreview:(NSInteger[]){0,3,1,2}[i]]; [pics addObject:p ?: [UIImage new]]; }
-    CLDTileChoice *tiles = [[CLDTileChoice alloc] initWithImages:pics labels:[self designNames] chosen:(CLDTheme.shared.design==CLDDesignTikTok ? 1 : CLDTheme.shared.winter ? 3 : CLDTheme.shared.design == CLDDesignNothing ? 2 : 0) tile:CGSizeMake(104, 132)];
+    for (NSInteger i = 0; i < [self designNames].count; i++) { UIImage *p = [self designPreview:i]; [pics addObject:p ?: [UIImage new]]; }
+    CLDTileChoice *tiles = [[CLDTileChoice alloc] initWithImages:pics labels:[self designNames] chosen:(CLDTheme.shared.winter ? 2 : CLDTheme.shared.design == CLDDesignNothing ? 1 : 0) tile:CGSizeMake(104, 132)];
     __weak typeof(self) ws = self;
     tiles.onPick = ^(NSInteger i) { dispatch_async(dispatch_get_main_queue(), ^{ [ws applyDesign:i]; }); };
     tiles.frame = CGRectMake(0, 0, 300, 132);
@@ -2372,7 +2487,7 @@ static UIImage *CLDSwatchImage(UIColor *c, BOOL rainbow) {
         return [self valueRow:@"app.badge" title:CLDL(@"Иконка") value:[self appIconName] tap:^{ [ws pickAppIcon]; }];
     NSMutableArray *imgs = [NSMutableArray array];
     for (NSString *ident in [self appIconIDs]) {
-        UIImage *img = ident.length ? [UIImage imageNamed:[@"cld_icon_" stringByAppendingString:ident]] : [UIImage imageNamed:@"cld_logo"];
+        UIImage *img = ident.length ? [UIImage imageNamed:[@"cld_icon_" stringByAppendingString:ident]] : [UIImage imageNamed:@"UTPrimary60"];
         [imgs addObject:[[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(52, 52)] imageWithActions:^(__unused UIGraphicsImageRendererContext *c) {
             [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 52, 52) cornerRadius:12] addClip];
             if (img) [img drawInRect:CGRectMake(0, 0, 52, 52)];
@@ -2387,7 +2502,6 @@ static UIImage *CLDSwatchImage(UIColor *c, BOOL rainbow) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (e) CLDLog(@"app icon: %@", e);
                 else {
-                    [CLDSettings.shared setObject:ident forKey:@"app.icon"];
                     NSString *credit = [ws appIconCredit:ident];
                     if (credit) [CLDInfoCard showWithIcon:[UIImage imageNamed:[@"cld_icon_" stringByAppendingString:ident]] tint:nil
                                                     title:[ws appIconNames][(NSUInteger)i] body:credit details:@[]];
@@ -2605,6 +2719,7 @@ static __weak CLDRowView *gAskingRow;   // 2.1.54: the row whose tap is running 
 - (CLDRowView *)valueRow:(NSString *)symbol title:(NSString *)title value:(NSString *)value tap:(void(^)(void))tap {
     CLDRowView *r = [[CLDRowView alloc] initWithSymbol:symbol title:title subtitle:nil trailing:CLDTrailingValueChevron];
     r.value = value;
+    if(tap)objc_setAssociatedObject(r,&utDirectPicker,tap,OBJC_ASSOCIATION_COPY_NONATOMIC);
     __weak CLDRowView *wr = r;
     void (^t)(void) = [tap copy];
     r.onTap = t ? ^{
@@ -2756,8 +2871,8 @@ static UIColor *CLDHexColor(NSString *h) {
     UILabel *l = [UILabel new];
     l.text = text.uppercaseString;
     l.font = [t bodyFontOfSize:12 weight:UIFontWeightBold];
-    l.textColor = [t.accentBright colorWithAlphaComponent:0.85];
-    if ((t.design == CLDDesignMaterial || t.design == CLDDesignTikTok)) {   // 2.1.24: the reference's titleSmall — as written, the accent lightened
+    l.textColor = [t.controlOn colorWithAlphaComponent:0.85];
+    if ((t.design == CLDDesignWinter || t.design == CLDDesignExpressive)) {   // 2.1.24: the reference's titleSmall — as written, the accent lightened
         l.text = text;
         l.font = [t bodyFontOfSize:14 weight:UIFontWeightMedium];
         CGFloat r = 0, g = 0, b = 0, a = 1, k = 0.45;
@@ -2794,7 +2909,7 @@ static UIColor *CLDHexColor(NSString *h) {
     pg.uiSnapshot = self.uiSnapshot;
     pg.contextAweme = self.contextAweme;
     UINavigationController *nav = self.navigationController;
-    BOOL expand = UTFeel()!=2 && source.window && (CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok) &&
+    BOOL expand = UTFeel()!=2 && source.window && (CLDTheme.shared.design == CLDDesignWinter || CLDTheme.shared.design == CLDDesignExpressive) &&
         [CLDSettings.shared boolForKey:@"settings.expandCards"] && !UIAccessibilityIsReduceMotionEnabled();
     if (!expand) { [nav pushViewController:pg animated:UTFeel()!=2]; return; }
     CGRect start = [source convertRect:source.bounds toView:nav.view];
@@ -2836,6 +2951,11 @@ static UIColor *CLDHexColor(NSString *h) {
         if (cur) [byName[cur] addObject:r]; else [lead addObject:r];
     }
     if (!names.count) return NO;
+    if(names.count==1 && !lead.count && byName[names.firstObject].count){
+        self.subpage=names.firstObject;
+        [self addGroupedRows:rows];
+        return YES;
+    }
     NSMutableArray<CLDRowView *> *links = [NSMutableArray array];
     __weak typeof(self) ws = self;
     void (^flushLinks)(void) = ^{
@@ -2846,7 +2966,7 @@ static UIColor *CLDHexColor(NSString *h) {
     for (NSString *n in names) {
         NSArray<CLDRowView *> *its = byName[n];
         if (!its.count) continue;
-        if (CLDTheme.shared.design!=CLDDesignTikTok && ([n isEqualToString:CLDL(@"Иконка приложения")] || [n isEqualToString:CLDL(@"Дизайн-система")])) {
+        if (CLDTheme.shared.winter && ([n isEqualToString:CLDL(@"Иконка приложения")] || [n isEqualToString:CLDL(@"Дизайн-система")])) {
             flushLinks();
             [self.stack addArrangedSubview:[self groupLabel:n]];
             [self.stack addArrangedSubview:[self cardWithRows:its]];
@@ -2898,6 +3018,16 @@ static UIColor *CLDHexColor(NSString *h) {
             if (r.tag == kGroupTag) { cur = r.titleText; continue; }
             if ([cur isEqualToString:self.subpage]) [mine addObject:r];
         }
+        if(!self.utFunction && mine.count==1){
+            CLDRowView *only=mine.firstObject;
+            NSArray *children=objc_getAssociatedObject(only,&utChildrenKey);
+            if(children.count){
+                only.disclosure=NO;only.onTap=nil;only.below=nil;
+                if(only.onToggle)[self.stack addArrangedSubview:[self cardWithRows:mine]];
+                [self unityTokAppendGroups:children];
+            }else [self.stack addArrangedSubview:[self cardWithRows:mine]];
+            return;
+        }
         if(self.utFunction){
             for(CLDRowView *r in mine){
                 if(self.utFunctionKey ? ![self.utFunctionKey isEqual:objc_getAssociatedObject(r,&utQuickKey)] : ![r.titleText isEqual:self.utFunction])continue;
@@ -2905,7 +3035,7 @@ static UIColor *CLDHexColor(NSString *h) {
                 if(detail.length){
                     UIView *note=[UIView new];
                     note.backgroundColor=[CLDTheme.shared.accentBright colorWithAlphaComponent:.12];
-                    note.layer.cornerRadius=CLDTheme.shared.design==CLDDesignTikTok?28:18;
+                    note.layer.cornerRadius=CLDTheme.shared.design==CLDDesignExpressive?28:18;
                     UILabel *body=[UILabel new];body.numberOfLines=0;body.text=detail;
                     body.font=[CLDTheme.shared bodyFontOfSize:15 weight:UIFontWeightRegular];
                     body.textColor=CLDTheme.shared.textPrimary;
@@ -2944,7 +3074,7 @@ static UIColor *CLDHexColor(NSString *h) {
                 [tiles removeAllObjects];
             };
             for(CLDRowView *r in mine){
-                if(!r.titleText.length || (!r.onTap && !r.onToggle && !r.below && !r.preview)){
+                if(!r.titleText.length || (!r.onTap && !r.onToggle && (r.below || !r.preview))){
                     flushTiles();
                     [self.stack addArrangedSubview:[self cardWithRows:@[r]]];
                 }else [tiles addObject:r];
@@ -2965,7 +3095,7 @@ static UIColor *CLDHexColor(NSString *h) {
         if (name.length) {
             UIView *label = [self groupLabel:name];
             [self.stack addArrangedSubview:label];
-            if ((CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok)) [self.stack setCustomSpacing:8 afterView:label];
+            if ((CLDTheme.shared.design == CLDDesignWinter || CLDTheme.shared.design == CLDDesignExpressive)) [self.stack setCustomSpacing:8 afterView:label];
         }
         [self.stack addArrangedSubview:[self cardWithRows:[chunk copy]]];
         [chunk removeAllObjects];
@@ -3022,7 +3152,12 @@ static UIColor *CLDHexColor(NSString *h) {
     }else{
         [row addArrangedSubview:back];[row addArrangedSubview:title];
     }
-    if(t.design==CLDDesignTikTok){
+    if(t.design==CLDDesignNothing){
+        [back setImage:UTNothingGlyph(self.utSheetOwner?UTGlyphClose:UTGlyphBack) forState:UIControlStateNormal];
+        title.font=[UIFont systemFontOfSize:22 weight:UIFontWeightSemibold];
+        back.backgroundColor=t.surface;back.tintColor=t.textPrimary;
+        back.layer.cornerCurve=kCACornerCurveCircular;
+    }else if(t.design==CLDDesignExpressive){
         col.backgroundColor=UTPanelTone(.18);
         col.layer.cornerRadius=26;col.layer.cornerCurve=kCACornerCurveContinuous;
         col.layoutMarginsRelativeArrangement=YES;
@@ -3121,7 +3256,7 @@ static NSMutableDictionary<NSString *, NSString *> *gFnKeys;   // page → the f
     head.disclosure = YES;
     head.expanded = open;
     NSArray<CLDRowView *> *inner = [key isEqualToString:@"profile.gradient"] ? opts : [self withoutGroups:opts];
-    if(self.subpage && self.utFunction && [self.utFunction isEqual:head.titleText])
+    if(self.page && ![self.page hasPrefix:@"fn:"] && (!self.utFunction || [self.utFunction isEqual:head.titleText]))
         objc_setAssociatedObject(head,&utChildrenKey,inner,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (open && inner.count && !self.utFunction) head.below = [[CLDFnBody alloc] initWithRows:inner];
     __weak CLDRowView *wh = head;
@@ -3254,7 +3389,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     nav.modalPresentationStyle=UIModalPresentationPageSheet;
     UISheetPresentationController *sheet=nav.sheetPresentationController;
     sheet.detents=@[UISheetPresentationControllerDetent.mediumDetent,UISheetPresentationControllerDetent.largeDetent];
-    sheet.prefersGrabberVisible=YES;sheet.preferredCornerRadius=32;
+    sheet.prefersGrabberVisible=YES;sheet.preferredCornerRadius=CLDTheme.shared.design==CLDDesignNothing?20:32;
     sheet.prefersScrollingExpandsWhenScrolledToEdge=YES;
     nav.presentationController.delegate=(id<UIAdaptivePresentationControllerDelegate>)self;
     [self presentViewController:nav animated:UTFeel()!=2 completion:nil];
@@ -3279,7 +3414,9 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     UILabel *l = [UILabel new];
     l.font = [t displayFontOfSize:18 weight:UIFontWeightSemibold];
     l.translatesAutoresizingMaskIntoConstraints = NO;
-    UISwitch *sw = [UISwitch new];
+    CLDSealToggle *sw = [CLDSealToggle new];
+    [sw.widthAnchor constraintEqualToConstant:54].active=YES;
+    [sw.heightAnchor constraintEqualToConstant:34].active=YES;
     sw.translatesAutoresizingMaskIntoConstraints = NO;
     sw.on = [CLDSettings.shared storedBoolForKey:key];
     [pill addSubview:l];
@@ -3294,18 +3431,17 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         pill.backgroundColor = on ? t.accentBright : t.surface2;
         l.textColor = on ? t.accentPillFg : t.textPrimary;
         l.text = on ? CLDL(@"Включено") : CLDL(@"Выключено");
-        sw.onTintColor = t.accentPillFg;
-        sw.thumbTintColor = on ? t.accentBright : nil;
+        if(t.design==CLDDesignNothing){pill.backgroundColor=t.surface;l.textColor=t.textPrimary;}
     };
     paint(sw.on);
-    __weak UISwitch *wsw = sw;
+    __weak CLDSealToggle *wsw = sw;
     void (^flip)(BOOL) = ^(BOOL on) {
         [CLDSettings.shared setBool:on forKey:key];
         [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight] impactOccurred];
         [UIView animateWithDuration:UTTime(0.3) animations:^{ paint(on); }];
     };
     [sw addAction:[UIAction actionWithHandler:^(__unused UIAction *a) { flip(wsw.on); }] forControlEvents:UIControlEventValueChanged];
-    [pill addAction:[UIAction actionWithHandler:^(__unused UIAction *a) { UISwitch *x = wsw; [x setOn:!x.on animated:YES]; flip(x.on); }]
+    [pill addAction:[UIAction actionWithHandler:^(__unused UIAction *a) { CLDSealToggle *x = wsw; [x setOn:!x.on animated:YES]; flip(x.on); }]
    forControlEvents:UIControlEventTouchUpInside];
     pill.accessibilityTraits = UIAccessibilityTraitButton;
     return pill;
@@ -3353,6 +3489,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     _tiles = [NSMutableArray array];
     [_pinRows removeAllObjects]; [_pinSections removeAllObjects];
     _utQuickCatalog=[NSMutableDictionary dictionary];
+    BOOL nothingUI=CLDTheme.shared.design==CLDDesignNothing;
 
     // 2.1.58 (owner: «в меню мода убери быстрые настройки, плашку с ТГК и сурсами»): the home page starts with the look card
     self.utGroups = [NSMutableArray array];
@@ -3360,7 +3497,10 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     if (brand) { [self.stack addArrangedSubview:brand]; [self.stack setCustomSpacing:9 afterView:brand]; }
 
     if([self.page isEqual:@"fn:Уведомления"] || [self.page isEqual:@"fn:Лицензия UnityTok"]){
-        [self utReadCards:[self.page isEqual:@"fn:Уведомления"]];
+        BOOL UTNotificationPage=[self.page isEqual:@"fn:Уведомления"];
+        [self utReadCards:UTNotificationPage];
+        self.utGroups=nil;
+        return;
     }
     if ([self.page isEqualToString:CLDL(@"Огонёк")] && !self.subpage && [CLDSettings.shared boolForKey:@"winter.garland"]) {
         UIView *lights = UTGarlandPanel();
@@ -3405,7 +3545,10 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         // 2.1.31 (owner: «у выбора дизайн-системы как в маргиТ: 3 дизайн-системы, мелкие их превью, нажатием выбираешь»)
         [self designTilesRow],
         [self groupRow:CLDL(@"Акцент")],
-        [self accentTilesRow],   // 2.1.26: the colours right in the list (the reference's palette)
+        [self accentTilesRow],
+
+
+        [self toggleRow:@"circle.lefthalf.filled" title:@"Чёрно-белый фон TikTok" subtitle:@"Убирает оттенок акцента с фонов, сохраняя цвет значков" key:@"feature.neutralPanels"],   // 2.1.26: the colours right in the list (the reference's palette)
         [self valueRow:@"dial.medium" title:CLDL(@"Насыщенность") value:[NSString stringWithFormat:@"%ld%%", (long)lround([CLDTheme accentSaturation] * 100)] tap:^{
             [CLDSheet showSliderFrom:ws title:CLDL(@"Насыщенность акцента") min:0 max:200 step:10 value:[CLDTheme accentSaturation] * 100
                               format:^NSString *(float v) { return [NSString stringWithFormat:@"%.0f%%", v]; }
@@ -3423,7 +3566,6 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
                subtitle:CLDL(@"фоны, плашки, кнопки и чипы TikTok в тонах акцента") key:@"feature.accentSurfaces"],
         [self groupRow:CLDL(@"Вид")],
         [self toggleRow:@"moon.fill" title:@"AMOLED интерфейс" subtitle:@"чёрный фон страниц и панелей" key:@"oled.blackUI"],
-        [self toggleRow:@"keyboard" title:@"AMOLED клавиатура" subtitle:@"чёрный фон клавиатуры в приложении" key:@"oled.blackKeyboard"],
         [self toggleRow:@"dock.rectangle" title:CLDL(@"Новый таббар")
                subtitle:CLDL(@"капсула с подписью активной вкладки · после перезапуска") key:@"feature.m3TabBar"],
         [self valueRow:@"plus.app" title:CLDL(@"Кнопка «+»") value:[self plusModeName] tap:^{
@@ -3440,14 +3582,15 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
 
     // 2.1.32 (owner: «расположи разделы и функции грамотно, в маргиТ подсмотри»): the reference's categories — Оформление,
     // Профиль, Лента и видео, Чаты, Приватность, Огонёк, Смифно; small groups stay inside them, big ones are subsections.
-    [self addSection:CLDL(@"Профиль") rows:@[
-        [self groupRow:CLDL(@"Вид профиля")],
-        [self toggleRow:@"person.crop.square" title:@"Новый вид профиля Material New" subtitle:@"Рекомендуем Material New" key:@"ut.profile"],
+    NSMutableArray *profileRows=[NSMutableArray arrayWithObject:[self groupRow:CLDL(@"Вид профиля")]];
+    if(!nothingUI)[profileRows addObjectsFromArray:@[
+        [self toggleRow:@"person.crop.square" title:@"Новый вид профиля Material Expressive" subtitle:@"Портрет, статистика и кнопки в одной карточке" key:@"ut.profile"],
         [self fn:[self toggleRow:@"sparkles" title:@"Фигуры на фоне профиля" subtitle:@"Отдельный выбор для каждой темы" key:@"ut.profileShapes"] key:@"ut.profileShapes" options:@[
             [self choiceRow:@"sparkles" title:@"Форма" key:[NSString stringWithFormat:@"ut.decor.%ld.shape",CLDTheme.shared.winter?9L:(long)CLDTheme.shared.design] labels:@[@"Цветок",@"Звезда",@"Круг"]],
             [self choiceRow:@"sparkles" title:@"Размер" key:[NSString stringWithFormat:@"ut.decor.%ld.size",CLDTheme.shared.winter?9L:(long)CLDTheme.shared.design] labels:@[@"Средний",@"Малый",@"Большой"]],
             [self choiceRow:@"sparkles" title:@"Цвет" key:[NSString stringWithFormat:@"ut.decor.%ld.tint",CLDTheme.shared.winter?9L:(long)CLDTheme.shared.design] labels:@[@"Акцент",@"Мята",@"Сирень",@"Персик"]] ]],
-        [self toggleRow:@"person.2" title:@"Быстрая смена аккаунта" subtitle:@"удерживай вкладку «Профиль»" key:@"profile.quickSwitch"],
+    ]];
+    [profileRows addObjectsFromArray:@[
         // 2.1.10 (owner, photo 2): plates under the counters and the bio, capsule buttons, the avatar's side.
         [self fn:[self toggleRow:@"paintpalette" title:@"Градиент ника" subtitle:@"перелив имени и @username" key:@"profile.gradient"] key:@"profile.gradient" options:@[
             [self groupRow:@"Палитра"],
@@ -3463,6 +3606,8 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
             [self groupRow:@"Где показывать"],
             [self toggleRow:@"person.2" title:@"Также в чужих профилях" subtitle:@"по умолчанию только в своём" key:@"profile.gradientOthers"]
         ]],
+    ]];
+    if(!nothingUI)[profileRows addObjectsFromArray:@[
         [self fn:[self toggleRow:@"person.crop.rectangle" title:CLDL(@"Новый вид профиля")
                         subtitle:CLDL(@"плашки, кнопки-капсулы, сторона аватарки") key:@"feature.m3Profile"]
              key:@"feature.m3Profile" options:@[
@@ -3476,6 +3621,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
             }],
         ]],
     ]];
+    [self addSection:CLDL(@"Профиль") rows:profileRows];
 
     // Лента и видео
     [self addSection:CLDL(@"Лента и видео") rows:@[
@@ -3536,7 +3682,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         ]],
         [self toggleRow:@"rectangle.compress.vertical" title:@"Упрощённая лента" subtitle:@"Скрывает музыку, аватар автора и верхние вкладки" key:@"feed.simple"],
         [self toggleRow:@"play.circle" title:@"Продолжить просмотр" subtitle:@"При запуске предложить последнее видео с сохранённой позиции" key:@"feed.resume"],
-        [self toggleRow:@"forward.end.fill" title:@"Следующая часть" subtitle:@"Предложение в конце серии" key:@"feed.nextPart"],
+        [self toggleRow:@"forward.end.fill" title:@"Следующая серия" subtitle:@"Предложение в конце серии" key:@"feed.nextPart"],
         [self toggleRow:@"calendar" title:CLDL(@"Точные даты") subtitle:CLDL(@"истории и репосты: «12 нояб., 14:35» вместо «2 дня назад»") key:@"feature.exactDates"],
         // 2.1.4 (owner's list 22.11).
         [self fn:[self toggleRow:@"forward.fill" title:CLDL(@"Ускорение видео") subtitle:CLDL(@"только при удержании видео") key:@"speed.boost"]
@@ -3625,13 +3771,19 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self toggleRow:@"square.stack" title:CLDL(@"Без подборок") subtitle:CLDL(@"видео из подборок не попадают в ленту") key:@"feed.hideMixes"],
     ]];
     {   // 2.1.57 (owner: «все функции Material 3 из эталона, например вкладка «Входящие»»)
-        CLDRowView *im = [[CLDRowView alloc] initWithSymbol:@"tray.full" title:CLDL(@"Входящие в Material New")
+        CLDRowView *im = [[CLDRowView alloc] initWithSymbol:@"tray.full" title:CLDL(@"Входящие в Material Expressive")
                                                    subtitle:CLDL(@"Карточки чатов, активности и системных уведомлений") trailing:CLDTrailingToggle];
         id v = [CLDSettings.shared objectForKey:@"inbox.m3"];
         im.on = !v || [v boolValue];
         im.onToggle = ^(BOOL on) { [CLDSettings.shared setBool:on forKey:@"inbox.m3"]; };
         objc_setAssociatedObject(im,&utQuickKey,@"inbox.m3",OBJC_ASSOCIATION_COPY_NONATOMIC);
-        [self addSection:CLDL(@"Чаты") rows:@[ im,
+    if(!nothingUI)[self addSection:CLDL(@"Чаты") rows:@[im]];
+    if(nothingUI || CLDTheme.shared.design==CLDDesignExpressive)
+        [self addSection:CLDL(@"Чаты") rows:@[
+            [self toggleRow:@"paperplane.fill" title:@"Отправка под цвет акцента"
+                   subtitle:@"Кнопка отправки в чатах. По умолчанию в нотинг она красная, в Material — тональная."
+                        key:@"chat.sendAccent"]]];
+    [self addSection:CLDL(@"Чаты") rows:@[
             [self toggleRow:@"bubble.left.and.bubble.right" title:@"Скрыть кнопку «Новый чат»"
                    subtitle:@"Выключи, чтобы показывать кнопку через 3 секунды после остановки прокрутки"
                         key:@"inbox.hideCompose"],
@@ -3663,8 +3815,6 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self toggleRow:@"at" title:CLDL(@"Без упоминаний") subtitle:CLDL(@"в «Активности» не видно упоминаний") key:@"notices.hideMentions"],
         [self toggleRow:@"person.3" title:CLDL(@"Без групп") subtitle:CLDL(@"групповые чаты не показываются во «Входящих»") key:@"inbox.hideGroups"],
         [self toggleRow:@"clock" title:CLDL(@"Точное время сообщений") subtitle:CLDL(@"под каждым сообщением в чате время до секунды") key:@"chat.exactTime"],
-        [self linkRow:@"folder.badge.plus" title:CLDL(@"Новая папка чатов") subtitle:CLDL(@"чипом рядом с фильтрами «Входящих»")
-                  tap:^{ CLDChatFolderCreate(ws); }],
         // 0.104 (owner): «Автопролистывание» removed for now (CLDFeedButtons.x, kAutoScrollRemoved).
     ]];
     {   // 2.1.54 (owner): TikTok's colour selfie light, for everyone
@@ -3696,17 +3846,19 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
 
     // Приватность (2.1.5: one section — the ghost first, then the passwords, data protection, unsent messages)
     BOOL lockSet = CLDLockIsSet();
+    BOOL appLocked = lockSet && [CLDSettings.shared boolForKey:@"privacy.lock"];
     NSMutableArray *privRows = [NSMutableArray array];
     [privRows addObjectsFromArray:@[
         [self groupRow:CLDL(@"Видимость")],
-        [self fn:[self toggleRow:@"eye.slash" title:CLDL(@"Призрак") subtitle:CLDL(@"не видно: прочтение, просмотр истории и видео, заход в профиль, «печатает», «в сети»") key:@"feature.ghost"]
+        [self fn:[self toggleRow:@"eye.slash" title:CLDL(@"Призрак") subtitle:[NSString stringWithFormat:@"Что скрывать · %@",[self ghostSummary]] key:@"feature.ghost"]
              key:@"feature.ghost" options:@[
             // 0.83 (owner: «режим призрака расширенней — выбирать, на что он действует»): each kind apart.
             [self groupRow:CLDL(@"Что скрыть")],
+            [self valueRow:@"square.stack.3d.up" title:@"Быстрый выбор" value:@"Наборы" tap:^{ [ws utChooseGhostPreset]; }],
             [self valueRow:@"slider.horizontal.3" title:CLDL(@"Что скрыть") value:[self ghostSummary] tap:^{ [ws pickGhostKinds]; }],
         ]],
         [self groupRow:CLDL(@"Доступ и данные")],
-        [self valueRow:@"lock.fill" title:CLDL(@"Пароль на TikTok") value:lockSet ? CLDL(@"включён") : CLDL(@"нет") tap:^{ [ws editAppLock]; }],
+        [self valueRow:@"lock.fill" title:CLDL(@"Пароль на TikTok") value:appLocked ? CLDL(@"включён") : (lockSet ? CLDL(@"только чаты") : CLDL(@"нет")) tap:^{ [ws editAppLock]; }],
         // 2.1.45 (owner): a chat's password is set from its long-press menu in «Входящие», no longer here
         [self toggleRow:@"hand.raised.fill" title:CLDL(@"Защита данных") subtitle:CLDL(@"TikTok не видит контакты, геопозицию и список приложений") key:@"privacy.protect"],
         [self toggleRow:@"trash.slash" title:CLDL(@"Отменённые сообщения") subtitle:CLDL(@"отменённые собеседником остаются в чате, полупрозрачные") key:@"feature.keepDeleted"],
@@ -3907,6 +4059,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         [self toggleRow:@"eye.slash" title:@"Скрыть лайк" subtitle:@"На видео" key:@"ut.hideLike"],
         [self toggleRow:@"eye.slash" title:@"Скрыть комментарии" subtitle:@"На видео" key:@"ut.hideComment"],
         [self toggleRow:@"eye.slash" title:@"Скрыть избранное" subtitle:@"На видео" key:@"ut.hideCollect"],
+        [self toggleRow:@"arrow.2.squarepath" title:@"Быстрый репост" subtitle:@"Отдельная кнопка в ленте" key:@"feed.quickRepost"],
         [self toggleRow:@"eye.slash" title:@"Скрыть поделиться" subtitle:@"На видео" key:@"ut.hideShare"],
         [self toggleRow:@"eye.slash" title:@"Скрыть аватар" subtitle:@"На видео" key:@"ut.hideAvatar"] ]];
 
@@ -3952,10 +4105,12 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     // 2.1.22 (owner: «переименуй его в Смифно, убери смайлики; какого хуя антиукачивание в смехуятинке, моушен блюр тоже не
     // там должен быть, удалить репосты, анимация лайка, про моушен, желейные кнопки»): only the jokes stay in «Смифно»; the
     // motion settings go to «Оформление → Движение», deleting reposts to «Функции → Репосты».
-    [self addSection:CLDL(@"Оформление") rows:@[
+    NSMutableArray *motionRows=[NSMutableArray arrayWithArray:@[
         [self groupRow:CLDL(@"Движение")],
         [self toggleRow:@"wind" title:@"Парение карточек" subtitle:@"Лёгкое движение карточек сетки" key:@"settings.floatCards"],
-        [self toggleRow:@"network" title:@"Задержка сети" subtitle:@"Время ответа UnityStore в настройках" key:@"ut.ping"],
+        [self toggleRow:@"network" title:@"Задержка сети" subtitle:@"Время ответа сайта TikTok по HTTPS · обновляется раз в 30 с" key:@"ut.ping"],
+    ]];
+    if(!nothingUI)[motionRows addObjectsFromArray:@[
         [self fn:[self linkRow:@"circle.hexagongrid.fill" title:@"Фон настроек" subtitle:@"Форма, оттенок и размер" tap:^{}] key:nil options:@[
         [self toggleRow:@"eye.slash" title:@"Скрыть фигуры" subtitle:@"В настройках" key:@"ut.noShapes"],
         [self choiceRow:@"star" title:@"Форма" key:@"ut.shape" labels:@[@"Авто",@"Цветок",@"Круг",@"Звезда"]],
@@ -3966,11 +4121,17 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
             [ws rebuild];
         }]]],
         [self toggleRow:@"rotate.right" title:CLDL(@"Вращение фигур") subtitle:CLDL(@"один оборот за 18 секунд") key:@"settings.spinChips"],
+    ]];
+    [motionRows addObjectsFromArray:@[
         [self fn:[self linkRow:@"waveform.path" title:@"Анимации интерфейса" subtitle:@"Стиль и темп переходов" tap:^{}] key:nil options:@[
         [self choiceRow:@"waveform.path" title:@"Стиль" key:@"settings.motionStyle" labels:@[@"Пружина",@"Плавно",@"Выкл"]],
         [self choiceRow:@"speedometer" title:@"Темп анимаций" key:@"settings.motionRate" labels:@[@"Обычный",@"Быстрый",@"Медленный"]],
         ]],
-        [self toggleRow:@"rectangle.expand.vertical" title:CLDL(@"Раскрытие карточек") subtitle:@"Material Old · Material New · NewYear UI" key:@"settings.expandCards"],
+    ]];
+    if(!nothingUI)[motionRows addObjectsFromArray:@[
+        [self toggleRow:@"rectangle.expand.vertical" title:CLDL(@"Раскрытие карточек") subtitle:@"Material Expressive · NewYear UI" key:@"settings.expandCards"],
+    ]];
+    [motionRows addObjectsFromArray:@[
         [self toggleRow:@"wave.3.right" title:CLDL(@"Волна интерфейса от нажатий") subtitle:CLDL(@"в цвет акцента") key:@"settings.touchWave"],
         [self fn:[self toggleRow:@"hand.tap" title:CLDL(@"Тактильная отдача") subtitle:CLDL(@"вибрация переключателей") key:@"settings.hapticsEnabled"]
              key:@"settings.hapticsEnabled" options:@[
@@ -4010,6 +4171,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         ]],
         pro, dots,
     ]];
+    [self addSection:CLDL(@"Оформление") rows:motionRows];
     [self addSection:CLDL(@"Профиль") rows:@[
         [self groupRow:CLDL(@"Репосты")],
         [self linkRow:@"arrow.2.squarepath" title:CLDL(@"Удалить репосты") subtitle:CLDL(@"по очереди, с двойным подтверждением; можно остановить")
@@ -4089,22 +4251,12 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
         UIView *pins = [self pinnedArea];
         if (pins) [self.stack insertArrangedSubview:pins atIndex:MIN(self.stack.arrangedSubviews.count,1+(UTOrderedKeys(_utQuickCatalog).count+1)/2)];
     }
-    if (self.page && !self.utFunction && (CLDTheme.shared.design != CLDDesignMaterial && CLDTheme.shared.design != CLDDesignTikTok)) [self.stack addArrangedSubview:[self doneButton]];   // M3: the round back button
     if (!self.utFunction && !CLDFold(self.search.text ?: @"").length) [self.stack addArrangedSubview:[self signatureFooter]];
     [self applySearch];   // a rebuild while searching keeps the filter
 }
 
 - (void)addReleaseHistory {
-    BOOL modern=CLDTheme.shared.design==CLDDesignTikTok;
-    if(modern){
-        UIView *audience=UTAudiencePanel();
-        UIStackView *summary=[[UIStackView alloc]initWithArrangedSubviews:@[audience]];
-        summary.layoutMarginsRelativeArrangement=YES;
-        summary.layoutMargins=UIEdgeInsetsMake(8,8,15,8);
-        summary.backgroundColor=UTPanelTone(.18);summary.layer.cornerRadius=26;
-
-        [self.stack addArrangedSubview:summary];
-    }else [self.stack addArrangedSubview:UTAudiencePanel()];
+    BOOL modern=CLDTheme.shared.design==CLDDesignExpressive;
     NSString *path = [NSBundle.mainBundle pathForResource:@"ut_changelog" ofType:@"md"];
     NSString *changes = path ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] : nil;
     CLDTheme *theme = CLDTheme.shared;
@@ -4143,6 +4295,12 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
             [report appendAttributedString:[[NSAttributedString alloc] initWithString:entry attributes:@{
                 NSFontAttributeName:heading?[theme displayFontOfSize:17 weight:UIFontWeightBold]:body.font,
                 NSForegroundColorAttributeName:heading?theme.accentBright:theme.textPrimary}]];
+        }
+        if(report.length){
+            NSRegularExpression *paths=[NSRegularExpression regularExpressionWithPattern:@"\\[[^\\]\\n]+\\]" options:0 error:nil];
+            UIColor *ink=theme.design==CLDDesignNothing?theme.nothingRed:theme.accentBright;
+            for(NSTextCheckingResult *hit in [paths matchesInString:report.string options:0 range:NSMakeRange(0,report.length)])
+                [report addAttributes:@{NSForegroundColorAttributeName:ink,NSBackgroundColorAttributeName:[ink colorWithAlphaComponent:.13]} range:hit.range];
         }
         if(modern && report.length){
             NSMutableParagraphStyle *format=[NSMutableParagraphStyle new];
@@ -4202,7 +4360,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
             [header.imageView setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
             header.titleLabel.textAlignment=NSTextAlignmentLeft;
             [header setTitle:[name stringByReplacingOccurrencesOfString:@"UnityTok " withString:open?@"Сейчас   ·   ":@"Версия  "] forState:UIControlStateNormal];
-            if(open)UTAddWave(card,[theme.accentBright colorWithAlphaComponent:.58]);
+            if(open && theme.design!=CLDDesignNothing)UTAddWave(card,[theme.accentBright colorWithAlphaComponent:.58]);
         }
         [history addArrangedSubview:card];
     }
@@ -4221,8 +4379,7 @@ static const void *kDiscKeyKey = &kDiscKeyKey;   // on a head row: the key it op
     l.textAlignment = NSTextAlignmentCenter;
     l.font = [t bodyFontOfSize:11 weight:UIFontWeightMedium];
     l.textColor = t.textMuted;
-    l.text = [NSString stringWithFormat:@"UnityTok %@ · TikTok %@\nUnityTok — независимая изменённая версия.\nСпасибо автору исходной базы.",
-              CLDVersionString(), CLDTikTokVersionString()];
+    l.text = @"UnityTok — независимая изменённая версия.\nСпасибо автору исходной базы.";
     return l;
 }
 
@@ -4280,7 +4437,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
 - (void)applySearch {
     NSString *q = CLDFold(self.search.text ?: @"");
     NSArray<NSString *> *words = [q componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-    BOOL m3 = (CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok);
+    BOOL m3 = (CLDTheme.shared.design == CLDDesignWinter || CLDTheme.shared.design == CLDDesignExpressive);
     __block BOOL sectionHit = NO;
     __block NSUInteger found = 0;
     [UIView performWithoutAnimation:^{
@@ -4342,6 +4499,19 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     if (on == [self ghostKinds].count) return CLDL(@"всё");
     if (on == 0) return CLDL(@"ничего");
     return [NSString stringWithFormat:CLDL(@"%lu из %lu"), (unsigned long)on, (unsigned long)[self ghostKinds].count];
+}
+- (void)utChooseGhostPreset {
+    __weak typeof(self) weak=self;
+    [CLDSheet showActionsFrom:self title:@"Что скрывать" subtitle:@"Набор заменит выбранные пункты. Если скрыть просмотры видео, ролики не попадут в историю."
+        actions:@[@"Только чаты",@"Всё, кроме просмотров видео",@"Всё, включая просмотры видео"]
+        symbols:@[@"bubble.left.and.bubble.right",@"eye.slash",@"eye.slash.fill"] destructive:-1 onPick:^(NSInteger i){
+            if(i<0 || i>2 || !weak)return;
+            for(NSString *kind in [weak ghostKinds]){
+                BOOL hide=i==0?[@[@"read",@"typing",@"online"] containsObject:kind]:(i==2 || ![kind isEqual:@"views"]);
+                [CLDSettings.shared setBool:hide forKey:[@"ghost." stringByAppendingString:kind]];
+            }
+            [weak rebuild];
+        }];
 }
 - (void)pickGhostKinds {
     NSArray<NSString *> *kinds = [self ghostKinds];
@@ -4446,12 +4616,12 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     CALayer *backdrop = self.designBackdrop;
     CGRect bounds = self.view.bounds;
     if (!backdrop || CGRectIsEmpty(bounds)) return;
-    BOOL material = (CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok);
-    BOOL music = CLDTheme.shared.design==CLDDesignTikTok;
+    BOOL material = (CLDTheme.shared.design == CLDDesignWinter || CLDTheme.shared.design == CLDDesignExpressive);
+    BOOL music = CLDTheme.shared.design==CLDDesignExpressive;
     UIColor *ink = (material||music) ? CLDTheme.shared.accentBright : CLDTheme.shared.textPrimary;
     BOOL md=material||music||CLDTheme.shared.winter;
     CLDSettings *prefs=CLDSettings.shared;
-    backdrop.hidden=md && [prefs boolForKey:@"ut.noShapes"];
+    backdrop.hidden=!md || [prefs boolForKey:@"ut.noShapes"];
     NSInteger tint=md?[prefs integerForKey:@"ut.tint"]:0;
     if(tint==1)ink=UIColor.systemMintColor;
     if(tint==2)ink=UIColor.systemPurpleColor;
@@ -4535,6 +4705,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
 - (void)utMailChanged:(NSNotification *)note { [self utBellRefresh]; }
 - (void)utBellRefresh {
     if(!_utBell)return;
+    if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self utBellRefresh];});return;}
     NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
     NSString *uid=[UTAccount.shared currentUID];
     NSMutableArray *history=[[d arrayForKey:@"ut.mail"] mutableCopy] ?: [NSMutableArray array];
@@ -4546,16 +4717,19 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
         [history insertObject:letters[i] atIndex:0];[d setBool:YES forKey:@"ut.unread"];
     }
     if(history.count>60)[history removeObjectsInRange:NSMakeRange(60,history.count-60)];
-    [d setObject:history forKey:@"ut.mail"];
+    if(![history isEqual:[d arrayForKey:@"ut.mail"]])[d setObject:history forKey:@"ut.mail"];
+    BOOL mono=CLDTheme.shared.design==CLDDesignNothing;
+    [_utBell setImage:mono?UTNothingGlyph(UTGlyphBell):[UIImage systemImageNamed:@"bell.fill"] forState:UIControlStateNormal];
     _utBell.backgroundColor=CLDTheme.shared.surface2;
-    _utBell.tintColor=CLDTheme.shared.accentBright;
+    _utBell.tintColor=CLDTheme.shared.controlOn;
     UIView *dot=[_utBell viewWithTag:881];
     if(!dot){dot=[[UIView alloc]initWithFrame:CGRectMake(28,6,9,9)];dot.tag=881;dot.layer.cornerRadius=5;dot.userInteractionEnabled=NO;[_utBell addSubview:dot];}
-    dot.backgroundColor=CLDTheme.shared.accentBright;dot.hidden=![d boolForKey:@"ut.unread"];
+    dot.backgroundColor=CLDTheme.shared.design==CLDDesignNothing?CLDTheme.shared.nothingRed:CLDTheme.shared.accentBright;dot.hidden=![d boolForKey:@"ut.unread"];
 }
 - (void)utInbox {
     NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
-    [d setBool:NO forKey:@"ut.unread"];[self utBellRefresh];
+    if(self.navigationController.topViewController!=self || self.navigationController.transitionCoordinator)return;
+    [d setBool:NO forKey:@"ut.unread"];[_utBell viewWithTag:881].hidden=YES;
     [self utReadPage:@"Уведомления"];
 }
 - (void)utReadPage:(NSString *)name {
@@ -4572,16 +4746,17 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
         messages=[body componentsSeparatedByString:@"                    GNU GENERAL PUBLIC LICENSE"];
         if(messages.count==2)messages=@[messages[0],[@"GNU GENERAL PUBLIC LICENSE" stringByAppendingString:messages[1]]];
     }
+    if(mail && messages.count>60)messages=[messages subarrayWithRange:NSMakeRange(0,60)];
     if(!messages.count)messages=@[mail?@"Новых сообщений нет":@"GPL-3.0-only · mentaldev"];
     for(NSString *message in messages){
         if(![message isKindOfClass:NSString.class])continue;
         UIStackView *card=[UIStackView new];card.axis=UILayoutConstraintAxisVertical;
         card.spacing=10;card.layoutMarginsRelativeArrangement=YES;card.layoutMargins=UIEdgeInsetsMake(17,17,17,17);
         card.layer.cornerCurve=kCACornerCurveContinuous;
-        card.layer.cornerRadius=t.design==CLDDesignTikTok?28:t.design==CLDDesignNothing?14:UTCornerRadius(23);
+        card.layer.cornerRadius=t.design==CLDDesignExpressive?28:t.design==CLDDesignNothing?14:UTCornerRadius(23);
         card.backgroundColor=t.surface;
         card.layer.borderColor=[t.accentBright colorWithAlphaComponent:.22].CGColor;
-        card.layer.borderWidth=t.design==CLDDesignNothing?1:.5;
+        card.layer.borderWidth=t.design==CLDDesignNothing?0:.5;
         UILabel *title=[UILabel new];title.textColor=t.accentBright;
         title.font=[t displayFontOfSize:17 weight:UIFontWeightBold];
         title.text=mail?([message containsString:@"Спасибо"]?@"Обновление":@"Знакомство"):@"GPL-3.0-only";
@@ -4592,11 +4767,20 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
         [card addArrangedSubview:body];[self.stack addArrangedSubview:card];
     }
 }
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    if(previous && CLDTheme.shared.design==CLDDesignNothing && self.isViewLoaded &&
+       [self.traitCollection hasDifferentColorAppearanceComparedToTraitCollection:previous]){
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(self.viewIfLoaded.window && CLDTheme.shared.design==CLDDesignNothing){[self applyChrome];[self rebuild];}
+        });
+    }
+}
 - (void)applyChrome {
     [self updateDesignBackdrop];
     CLDTheme *t = CLDTheme.shared;
     self.view.backgroundColor = t.bg;
-    self.glow.colors = @[ (id)[t.glow colorWithAlphaComponent:0.28].CGColor, (id)t.bg.CGColor ];
+    self.glow.colors = t.design==CLDDesignNothing?@[(id)t.surface2.CGColor,(id)t.bg.CGColor]:@[(id)[t.glow colorWithAlphaComponent:0.28].CGColor, (id)t.bg.CGColor];
     UINavigationBar *bar = self.navigationController.navigationBar;
     bar.tintColor = t.accentBright;
     // Without an explicit appearance iOS swaps in its default (light) bar once content
@@ -4614,15 +4798,19 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     top.titleTextAttributes = titleAttrs;
     UINavigationBarAppearance *a = [UINavigationBarAppearance new];
     [a configureWithTransparentBackground];
-    BOOL light = t.nothingLight;
     _utHomeTitle.textColor=t.textPrimary;
-    self.view.tintColor=t.accentBright;
-    UIView *editButton=[_utDone.superview viewWithTag:117200];
-    editButton.tintColor=t.accentBright;editButton.backgroundColor=t.surface2;
-    _utDone.tintColor=t.accentBright;
+    self.view.tintColor=t.design==CLDDesignNothing?t.textPrimary:t.accentBright;
+    UIButton *editButton=(UIButton *)[_utDone.superview viewWithTag:117200];
+    BOOL mono=t.design==CLDDesignNothing;
+    [editButton setImage:mono?UTNothingGlyph(UTGlyphEdit):[UIImage systemImageNamed:@"slider.horizontal.3"] forState:UIControlStateNormal];
+    [_utClose setImage:mono?UTNothingGlyph(UTGlyphClose):[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+    _utClose.tintColor=mono?t.bg:t.textPrimary;
+    _utClose.backgroundColor=mono?t.textPrimary:t.surface;
+    editButton.tintColor=t.controlOn;editButton.backgroundColor=t.surface2;
+    _utDone.tintColor=t.controlOn;
     [self utBellRefresh];
     bar.tintColor = t.design == CLDDesignNothing ? t.textPrimary : t.accentBright;
-    self.overrideUserInterfaceStyle = t.design==CLDDesignTikTok ? UIUserInterfaceStyleDark : light ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+    self.overrideUserInterfaceStyle = t.design==CLDDesignNothing ? UIUserInterfaceStyleUnspecified : UIUserInterfaceStyleDark;
     a.shadowColor = UIColor.clearColor;
     a.titleTextAttributes = titleAttrs;
     // 2.1.55 (owner: «добавь подложку под надпись «Настройки мода», чтобы не перекрывали её настройки»): the home screen gets
@@ -4635,17 +4823,17 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     self.edgesForExtendedLayout = UIRectEdgeAll;
     if (@available(iOS 15.0, *)) [self setContentScrollView:self.scroll forEdge:NSDirectionalRectEdgeTop];
     self.scroll.backgroundColor = UIColor.clearColor;
-    self.search.backgroundColor = t.surface2;
+    self.search.backgroundColor = t.design==CLDDesignNothing?t.surface:t.surface2;
     self.search.textColor = t.textPrimary;
     self.search.tintColor = t.accentBright;
     self.search.keyboardAppearance = t.nothingLight ? UIKeyboardAppearanceLight : UIKeyboardAppearanceDark;
     self.search.tintColor = t.design == CLDDesignNothing ? t.textPrimary : t.accentBright;
-    self.search.layer.borderWidth = (t.design == CLDDesignMaterial || t.design == CLDDesignTikTok) ? 0 : 1;
+    self.search.layer.borderWidth = 0;
     self.search.layer.borderColor = t.hairline.CGColor;
     self.search.font = [t bodyFontOfSize:16 weight:UIFontWeightRegular];
     // 2.1.19 (owner: «в настройках мода в поиске убери кнопку «найти»»): a plain pill, the search runs as you type.
     self.search.layer.cornerRadius = 24;
-    self.search.layer.cornerCurve = kCACornerCurveContinuous;
+    self.search.layer.cornerCurve = t.design==CLDDesignNothing?kCACornerCurveCircular:kCACornerCurveContinuous;
     self.search.clipsToBounds = YES;
     self.search.attributedPlaceholder = [[NSAttributedString alloc] initWithString:CLDL(@"Поиск по настройкам")
         attributes:@{NSForegroundColorAttributeName: t.textMuted}];
@@ -4657,14 +4845,12 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
 
 #pragma mark - Панель владельца
 
-- (NSArray<NSString *> *)appIconIDs { return @[@"", @"pearl", @"glass", @"sunset", @"mono", @"sand", @"cloud", @"keys", @"anime", @"cookie", @"blue", @"outline", @"cat", @"arcade", @"aurora", @"pixel", @"winter"]; }
-- (NSArray<NSString *> *)appIconNames { return @[@"Unity · Noir", @"Unity · Pearl", @"Unity · Glass", @"Unity · Sunset", @"Unity · Mono", @"Unity · Sand", @"Unity · Cloud", @"Unity · Keys", @"Unity · Anime", @"Unity · Cookie", @"Unity · Blue", @"Unity · Outline", @"Unity · Cat", @"Unity · Arcade", @"Unity · Aurora", @"Unity · Pixel", @"Unity · NY"]; }
+- (NSArray<NSString *> *)appIconIDs { return @[@"", @"black", @"expressive", @"nothing"]; }
+- (NSArray<NSString *> *)appIconNames { return @[@"White", @"Black", @"Material Expressive", @"Nothing UI"]; }
 - (NSString *)appIconCredit:(NSString *)ident { return nil; }
 - (NSString *)currentIconID {
     NSString *cur = UIApplication.sharedApplication.alternateIconName;
-    if ([[self appIconIDs] containsObject:cur ?: @""] && cur.length) return cur;
-    id saved = [CLDSettings.shared objectForKey:@"app.icon"];   // what we set last
-    return [[self appIconIDs] containsObject:saved ?: @""] ? saved : @"";
+    return [[self appIconIDs] containsObject:cur ?: @""] ? (cur ?: @"") : @"";
 }
 
 - (NSString *)appIconName {
@@ -4681,7 +4867,7 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
     }
     NSMutableArray<UIImage *> *previews = [NSMutableArray array];
     for (NSString *ident in [self appIconIDs]) {
-        UIImage *img = ident.length ? [UIImage imageNamed:[@"cld_icon_" stringByAppendingString:ident]] : [UIImage imageNamed:@"cld_logo"];
+        UIImage *img = ident.length ? [UIImage imageNamed:[@"cld_icon_" stringByAppendingString:ident]] : [UIImage imageNamed:@"UTPrimary60"];
         UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];
         [previews addObject:[r imageWithActions:^(__unused UIGraphicsImageRendererContext *c) {
             [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0, 0, 30, 30) cornerRadius:7] addClip];
@@ -4699,7 +4885,6 @@ static void CLDSetHidden(UIView *v, BOOL hidden) { if (v.hidden != hidden) v.hid
                 // 2.1 (ТЗ §12: «убери предупреждение "Не удалось сменить иконку"»): a refusal from iOS (TrollStore's
                 // «System» registration) only goes to the log; no alert.
                 if (e) CLDLog(@"app icon: %@", e);
-                else [CLDSettings.shared setObject:ident forKey:@"app.icon"];
                 [ws rebuild];
             });
         }];
@@ -4828,9 +5013,11 @@ static int CLDServeOnce(NSData *body, NSString *type) {
 
 // 0.91: the people list reads TikTok afresh (nickname + days); stored contacts fill in the rest.
 - (void)showStreakPeople {
+    NSString *owner = CLDStreak.shared.currentAccountUID;
     __weak typeof(self) ws = self;
     [CLDStreak.shared reloadAllStreaksWithPagination:NO completion:^(NSArray<CLDStreakContactEntry *> *entries, __unused BOOL ok) {
         CLDStreak *streak = CLDStreak.shared;
+        if (![owner isEqual:streak.currentAccountUID]) return;
         NSMutableArray<NSString *> *uids = [NSMutableArray array];
         NSMutableArray *names = [NSMutableArray array], *states = [NSMutableArray array];
         for (CLDStreakContactEntry *e in entries) {
@@ -4862,6 +5049,7 @@ static int CLDServeOnce(NSData *body, NSString *type) {
                                items:names states:states
                            emptyText:CLDL(@"Пусто. Человек появится здесь, когда TikTok покажет огонёк с ним в чате.")
                             onToggle:^(NSInteger i, BOOL on) {
+            if (![owner isEqual:CLDStreak.shared.currentAccountUID] || i < 0 || i >= (NSInteger)uids.count) return;
             [CLDStreak.shared setConsented:on forUID:uids[i]];
             [ws rebuild];
         }];
@@ -5253,13 +5441,14 @@ NSString *CLDUIDump(void) {
 }
 
 - (NSString *)styleName { return CLDTheme.shared.designName; }
-- (NSArray<NSString *> *)designNames { return @[@"Material Old", @"Material New", @"Nothing UI", @"NewYear UI"]; }
+- (NSArray<NSString *> *)designNames { return @[@"Material Expressive", @"Nothing UI", @"NewYear UI"]; }
 // 0.85: a small preview of each design system for the picker.
 - (UIImage *)designPreview:(NSInteger)i {
+    if(i<2)return UTSwitchPreview(i==1);
     UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(30, 30)];
-    UIColor *acc = i==3 ? CLDTheme.shared.accentBright : i == 2 ? [CLDTheme colorFromHex:0xA7E8B0] : CLDTheme.shared.accentBright;
+    UIColor *acc = i == 2 ? [CLDTheme colorFromHex:0xA7E8B0] : CLDTheme.shared.accentBright;
     return [r imageWithActions:^(__unused UIGraphicsImageRendererContext *c) {
-        if(i==3){
+        if(i==0){
             [acc setFill];[[UIBezierPath bezierPathWithRoundedRect:CGRectMake(0,6,30,18) cornerRadius:9] fill];
             [CLDTheme.shared.bg setFill];[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(13,7.5,15,15)] fill];
             UIBezierPath *tick=[UIBezierPath bezierPath];
@@ -5281,22 +5470,9 @@ NSString *CLDUIDump(void) {
             [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(21, 12, 4, 4)] fill];
         } else {
             [acc setFill]; [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(1, 7, 28, 16) cornerRadius:8] fill];
-            CGFloat x = (i == 2 || i==3) ? 16 : 4;
+            CGFloat x = 16;
             [UIColor.whiteColor setFill];
             [[UIBezierPath bezierPathWithRoundedRect:CGRectMake(x, 10, 10, 10) cornerRadius:5] fill];
-            if(i==3){
-                UIBezierPath *note=[UIBezierPath bezierPath];
-                [note moveToPoint:CGPointMake(x+7.9,13.8)];
-                [note addQuadCurveToPoint:CGPointMake(x+5.6,11.8) controlPoint:CGPointMake(x+6,13.6)];
-                [note addLineToPoint:CGPointMake(x+5.6,16.3)];
-                [note addArcWithCenter:CGPointMake(x+4.1,16.3) radius:1.5 startAngle:0 endAngle:-M_PI*1.55 clockwise:NO];
-                note.lineWidth=1.35;note.lineCapStyle=kCGLineCapRound;
-                for(int j=-1;j<=1;j++){
-                    CGContextSaveGState(c.CGContext);CGContextTranslateCTM(c.CGContext,j*.42,j*.3);
-                    [(j<0?UIColor.cyanColor:j?UIColor.systemPinkColor:UIColor.blackColor) setStroke];
-                    [note stroke];CGContextRestoreGState(c.CGContext);
-                }
-            }
             if (i == 2) [[UIImage imageNamed:@"ut_santa"] drawInRect:CGRectMake(x-1, 3, 14, 10)];
         }
     }];
@@ -5438,6 +5614,7 @@ NSString *CLDUIDump(void) {
 // word that can reset it.
 void CLDLockCreateCode(void (^done)(NSString *code));
 - (void)editAppLock {
+    BOOL chatsOnly=CLDLockIsSet() && ![CLDSettings.shared boolForKey:@"privacy.lock"];
     __weak typeof(self) ws = self;
     void (^setNew)(void) = ^{
         CLDLockCreateCode(^(NSString *pass) {
@@ -5445,16 +5622,21 @@ void CLDLockCreateCode(void (^done)(NSString *code));
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 [CLDSheet showTextFieldFrom:ws title:CLDL(@"Кодовое слово для сброса") placeholder:CLDL(@"запомни его") text:nil onDone:^(NSString *word) {
                     CLDLockSet(pass, word);
+                    if(chatsOnly)[CLDSettings.shared setBool:NO forKey:@"privacy.lock"];
                     [ws rebuild];
                 }];
             });
         });
     };
     if (!CLDLockIsSet()) { setNew(); return; }
-    [CLDSheet showActionsFrom:self title:CLDL(@"Пароль на TikTok") subtitle:CLDL(@"сначала введи текущий пароль")
-                      actions:@[CLDL(@"Сменить пароль"), CLDL(@"Убрать пароль")] symbols:@[@"key", @"lock.open"] destructive:1 onPick:^(NSInteger i) {
+    BOOL appLocked=[CLDSettings.shared boolForKey:@"privacy.lock"];
+    [CLDSheet showActionsFrom:self title:CLDL(@"Пароль на TikTok") subtitle:CLDL(@"Для изменения введи текущий код. Удаление кода снимет защиту и с чатов.")
+                      actions:@[appLocked?CLDL(@"Оставить только для чатов"):CLDL(@"Включить на весь TikTok"), CLDL(@"Сменить пароль"), CLDL(@"Удалить код везде")] symbols:@[@"lock.shield", @"key", @"lock.open"] destructive:2 onPick:^(NSInteger i) {
         CLDLockPrompt(^{
-            if (i == 0) setNew(); else { CLDLockSet(nil, nil); [ws rebuild]; }
+            if (i == 1) { setNew(); return; }
+            if (i == 0) [CLDSettings.shared setBool:!appLocked forKey:@"privacy.lock"];
+            else CLDLockSet(nil, nil);
+            [ws rebuild];
         });
     }];
 }
@@ -5501,18 +5683,25 @@ void CLDLockCreateCode(void (^done)(NSString *code));
 }
 
 #pragma mark - Свой шрифт
+#import "UTAssetNames.h"
+
+// Keep the previous font until the replacement has been copied successfully.
+- (NSURL *)utStoreTextFont:(NSURL *)source name:(NSString *)name {
+    if (!UTValidTextFont(name)) return nil;
+    NSURL *destination = UTAssetFile([self fontsDir], name);
+    if (!destination) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:source options:NSDataReadingMappedIfSafe error:nil];
+    if (!data.length || ![data writeToURL:destination atomically:YES]) return nil;
+    [self removeOldFontExcept:name];
+    [CLDSettings.shared setQuietObject:name forKey:@"ut.localTextFont"];
+    return destination;
+}
 
 // A font shipped inside the app (2.1.48: the owner's Minecraft) becomes the own font in one tap.
 - (void)useBundledFont:(NSString *)res as:(NSString *)fileName {
     NSString *src = [NSBundle.mainBundle pathForResource:res ofType:@"ttf"];
     if (!src) { CLDLog(@"font: %@ is not in the app", res); return; }
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSURL *dir = [self fontsDir];
-    [fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
-    NSURL *dst = [dir URLByAppendingPathComponent:fileName];
-    [fm removeItemAtURL:dst error:nil];
-    if (![fm copyItemAtPath:src toPath:dst.path error:nil]) return;
-    [self removeOldFontExcept:fileName];
+    if (![self utStoreTextFont:[NSURL fileURLWithPath:src] name:fileName]) return;
     [CLDSettings.shared setBool:YES forKey:@"font.customCyrillic"];
     [CLDSettings.shared setObject:fileName forKey:@"font.custom"];
     [CLDSettings.shared setInteger:4 forKey:@"font.family"];
@@ -5562,15 +5751,8 @@ void CLDLockCreateCode(void (^done)(NSString *code));
     if (descs) CFRelease(descs);
     if (!ok) { CLDLog(@"font import: not a font: %@", src.lastPathComponent); return; }
 
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSURL *dir = [self fontsDir];
-    [fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
-    NSURL *dst = [dir URLByAppendingPathComponent:src.lastPathComponent];
-    [fm removeItemAtURL:dst error:nil];
-    NSError *err = nil;
-    if (![fm copyItemAtURL:src toURL:dst error:&err]) { CLDLog(@"font import: copy failed %@", err); return; }
-
-    [self removeOldFontExcept:dst.lastPathComponent];
+    NSURL *dst = [self utStoreTextFont:src name:src.lastPathComponent];
+    if (!dst) { CLDLog(@"font import: invalid name or copy failed"); return; }
     CFArrayRef d2 = CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)dst);
     NSCharacterSet *cs = d2 && CFArrayGetCount(d2) ? CFBridgingRelease(CTFontDescriptorCopyAttribute(
         (CTFontDescriptorRef)CFArrayGetValueAtIndex(d2, 0), kCTFontCharacterSetAttribute)) : nil;
@@ -5695,7 +5877,6 @@ void CLDLockCreateCode(void (^done)(NSString *code));
         }
         NSURL *have = CLDEmojiFileFor(name);
         if (have && CLDEmojiFileUsable(have)) { [ws useEmoji:name]; return; }
-        if (have) [NSFileManager.defaultManager removeItemAtURL:have error:nil];   // an old unusable download (0.60: 404 page / CBDT)
         if ([name isEqualToString:@"custom"]) {
             // 0.73 (owner: «при импорте своего шрифта эмодзи либо не открывается проводник, либо всё
             // зависает»): opened once this list is really gone (not after a fixed 0.4 s), and first the
@@ -5751,13 +5932,11 @@ void CLDLockCreateCode(void (^done)(NSString *code));
 // 0.65: Android-only colour fonts (CBDT — Noto, Blobmoji, any imported one) are rebuilt for iOS on
 // the device (CLDConvertCBDTToSbix, in the background), then checked like any other font.
 - (void)installEmojiFrom:(NSURL *)src name:(NSString *)name downloaded:(BOOL)downloaded {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    [fm createDirectoryAtURL:CLDEmojiDir() withIntermediateDirectories:YES attributes:nil error:nil];
+    if (!UTValidEmojiChoice(name) || !name.length) return;
     NSString *pe = src.pathExtension.lowercaseString;
     NSString *ext = [@[@"otf", @"ttc", @"otc"] containsObject:pe] ? pe : @"ttf";
-    for (NSString *e in @[@"ttf", @"otf", @"ttc", @"otc"])
-        [fm removeItemAtURL:[CLDEmojiDir() URLByAppendingPathComponent:[NSString stringWithFormat:@"emoji-%@.%@", name, e]] error:nil];
-    NSURL *dst = [CLDEmojiDir() URLByAppendingPathComponent:[NSString stringWithFormat:@"emoji-%@.%@", name, ext]];
+    NSURL *dst = UTAssetFile(CLDEmojiDir(), [NSString stringWithFormat:@"emoji-%@.%@", name, ext]);
+    if (!dst) return;
     NSData *raw = [NSData dataWithContentsOfURL:src options:NSDataReadingMappedIfSafe error:nil];
     if (!raw) return;
     BOOL android = CLDFontIsCBDT(raw);
@@ -5772,14 +5951,24 @@ void CLDLockCreateCode(void (^done)(NSString *code));
         // 0.69: no gaps after ❤️ / between emoji — joiner / selector / space widths fixed (any font).
         NSData *spaced = CLDEmojiFixSpacing(conv ?: raw);
         if (spaced) conv = spaced;
-        BOOL ok = conv ? [conv writeToURL:dst atomically:YES] : [fm copyItemAtURL:src toURL:dst error:nil];
-        BOOL usable = ok && CLDEmojiFileUsable(dst);
+        NSURL *temp = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+            URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingPathExtension:ext]];
+        NSData *bytes = conv ?: raw;
+        BOOL ok = [bytes writeToURL:temp atomically:YES];
+        BOOL usable = ok && CLDEmojiFileUsable(temp);
+        UTRemoveAssetFile(temp);
+        if (usable) {
+            ok = [bytes writeToURL:dst atomically:YES];
+            if (ok) for (NSString *e in @[@"ttf", @"otf", @"ttc", @"otc"]) {
+                if (![e isEqual:ext]) UTRemoveAssetFile(UTAssetFile(CLDEmojiDir(), [NSString stringWithFormat:@"emoji-%@.%@", name, e]));
+            }
+            usable = ok;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) s = ws;
             if (android) { if (usable) [hud finishWithTitle:CLDL(@"Шрифт эмодзи") subtitle:CLDL(@"готов")]; else [hud failWithTitle:CLDL(@"Шрифт не подходит")]; }
             if (!s || !ok) return;
             if (!usable) {
-                [fm removeItemAtURL:dst error:nil];
                 [CLDSheet showActionsFrom:s title:CLDL(@"Шрифт не подходит")
                                  subtitle:CLDL(@"В этом файле iOS не нашла эмодзи, которые умеет рисовать. Нужен цветной шрифт формата sbix или COLR.")
                                   actions:@[CLDL(@"Понятно")] symbols:@[@"exclamationmark.triangle"] destructive:-1 onPick:^(__unused NSInteger i) {}];
@@ -5837,8 +6026,11 @@ void CLDLockCreateCode(void (^done)(NSString *code));
 
 - (void)removeOldFontExcept:(NSString *)keep {
     NSString *old = [self customFontName];
-    if (old && ![old isEqualToString:keep])
-        [NSFileManager.defaultManager removeItemAtURL:[[self fontsDir] URLByAppendingPathComponent:old] error:nil];
+    // Imported preferences alone cannot designate a file for deletion.
+    if (!UTValidTextFont(old) || ![old isEqual:[CLDSettings.shared objectForKey:@"ut.localTextFont"]]) return;
+    if (keep && [old caseInsensitiveCompare:keep] == NSOrderedSame) return;
+    UTRemoveAssetFile(UTAssetFile([self fontsDir], old));
+    [CLDSettings.shared setQuietObject:nil forKey:@"ut.localTextFont"];
 }
 
 - (void)removeCustomFont {

@@ -37,7 +37,7 @@ static void UTStylePanel(UIView *panel) {
 
 static NSURL *CLDCommentBGURL(void) {
     id n = [CLDSettings.shared objectForKey:@"comments.bg"];
-    if (![n isKindOfClass:NSString.class] || ![n length]) return nil;
+    if (![n isKindOfClass:NSString.class] || ![n hasPrefix:@"comments-"] || ![n isEqual:[n lastPathComponent]]) return nil;
     NSURL *u = [CLDFilesDir(@"background") URLByAppendingPathComponent:n];
     return [NSFileManager.defaultManager fileExistsAtPath:u.path] ? u : nil;
 }
@@ -207,21 +207,33 @@ static BOOL CLDBGActive(void) { return gBGActive; }
 
 // The menu: copy the picked file in (the old one goes), or clear it.
 NSString *CLDCommentBGSet(NSURL *src) {
-    NSURL *dir = CLDFilesDir(@"background");
-    for (NSURL *old in [NSFileManager.defaultManager contentsOfDirectoryAtURL:dir includingPropertiesForKeys:nil options:0 error:nil])
-        [NSFileManager.defaultManager removeItemAtURL:old error:nil];
-    if (!src) { [CLDSettings.shared setObject:nil forKey:@"comments.bg"]; return nil; }
-    NSString *ext = src.pathExtension.lowercaseString.length ? src.pathExtension.lowercaseString : @"jpg";
-    NSString *name = [NSString stringWithFormat:@"comments-%.0f.%@", NSDate.date.timeIntervalSince1970, ext];
-    NSURL *dst = [dir URLByAppendingPathComponent:name];
-    BOOL scoped = [src startAccessingSecurityScopedResource];
-    NSError *err = nil;
-    [NSFileManager.defaultManager copyItemAtURL:src toURL:dst error:&err];
-    if (scoped) [src stopAccessingSecurityScopedResource];
-    if (err) { CLDLog(@"comments bg: copy failed %@", err.localizedDescription); return nil; }
+    NSURL *old = CLDCommentBGURL();
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *name = nil;
+    if (src) {
+        NSString *ext = src.pathExtension.lowercaseString.length ? src.pathExtension.lowercaseString : @"jpg";
+        name = [NSString stringWithFormat:@"comments-%@.%@", NSUUID.UUID.UUIDString, ext];
+        NSURL *dst = [CLDFilesDir(@"background") URLByAppendingPathComponent:name];
+        BOOL scoped = [src startAccessingSecurityScopedResource];
+        NSError *err = nil;
+        BOOL copied = [fm copyItemAtURL:src toURL:dst error:&err];
+        if (scoped) [src stopAccessingSecurityScopedResource];
+        if (!copied) { CLDLog(@"comments bg: copy failed %@", err.localizedDescription); return nil; }
+        BOOL valid = NO;
+        if ([@[@"mp4",@"mov",@"m4v"] containsObject:ext]) {
+            valid = [[AVURLAsset URLAssetWithURL:dst options:nil] tracksWithMediaType:AVMediaTypeVideo].count > 0;
+        } else {
+            CGImageSourceRef image = CGImageSourceCreateWithURL((__bridge CFURLRef)dst, NULL);
+            if (image) { valid = CGImageSourceGetCount(image)>0 && CGImageSourceGetStatus(image)==kCGImageStatusComplete; CFRelease(image); }
+        }
+        if (!valid) { [fm removeItemAtURL:dst error:nil]; return nil; }
+    }
     [CLDSettings.shared setObject:name forKey:@"comments.bg"];
+    if (old && [[fm attributesOfItemAtPath:old.path error:nil][NSFileType] isEqual:NSFileTypeRegular])
+        [fm removeItemAtURL:old error:nil];
     return name;
 }
+
 
 BOOL CLDModDisabled(void);
 %ctor {

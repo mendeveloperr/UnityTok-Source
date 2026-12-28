@@ -2,6 +2,8 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #import "CLDTheme.h"
+#import "CLDInfoCard.h"
+#import "UTFeedGeometry.h"
 #import "CLDSafeKV.h"
 #import "CLDSettings.h"
 extern void UT119OfferLogin(UIViewController *host);
@@ -46,7 +48,7 @@ static void UTRecordRelease(NSString *version){
     NSUserDefaults *db=NSUserDefaults.standardUserDefaults;
     NSString *key=[@"ut.release." stringByAppendingString:version];
     if([db boolForKey:key])return;
-    NSString *message=[NSString stringWithFormat:@"Доступна UnityTok %@. Открой UnityStore, чтобы обновить приложение.",version];
+    NSString *message=[NSString stringWithFormat:@"Доступна UnityTok %@. Скачай обновление в @unitytokbot или открой канал @unitytok.",version];
     NSMutableArray *mail=[[db arrayForKey:@"ut.mail"] mutableCopy]?:[NSMutableArray array];
     [mail insertObject:message atIndex:0];
     while(mail.count>60)[mail removeLastObject];
@@ -64,19 +66,30 @@ static void UTRecordRelease(NSString *version){
 static CFTimeInterval utLastCheck;
 static void UTOfferRelease(NSString *version, NSUInteger attempts){
     UIViewController *vc=UTWindow().rootViewController;
-    if(!vc.viewIfLoaded.window || vc.presentedViewController || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){
+    BOOL dialog=NO;
+    for(UIView *v in vc.viewIfLoaded.window.subviews)if([v isKindOfClass:NSClassFromString(@"CLDInfoCardView")]){dialog=YES;break;}
+    if(dialog || utSplash || !vc.viewIfLoaded.window || vc.presentedViewController || UIApplication.sharedApplication.applicationState!=UIApplicationStateActive){
         if(attempts)dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{UTOfferRelease(version,attempts-1);});
         else utLastCheck=0;
         return;
     }
     NSURL *store=[NSURL URLWithString:@"unitystore://update"];
-    BOOL found=[UIApplication.sharedApplication canOpenURL:store];
-    UIAlertController *a=[UIAlertController alertControllerWithTitle:[@"Доступна версия " stringByAppendingString:version] message:found?@"Обновить UnityTok через UnityStore?":@"Скачай UnityStore в нашем Telegram-канале." preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"Позже" style:UIAlertActionStyleCancel handler:nil]];
-    [a addAction:[UIAlertAction actionWithTitle:found?@"Открыть UnityStore":@"Перейти в Telegram" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
-        [UIApplication.sharedApplication openURL:found?store:[NSURL URLWithString:@"https://t.me/unitytok"] options:@{} completionHandler:nil];
-    }]];
-    [vc presentViewController:a animated:YES completion:nil];
+    NSURL *bot=[NSURL URLWithString:@"https://t.me/unitytokbot?start=ipa"];
+    NSURL *channel=[NSURL URLWithString:@"https://t.me/unitytok"];
+    NSMutableArray *actions=[NSMutableArray array];
+    void (^link)(NSString *,NSString *,NSURL *)=^(NSString *title,NSString *glyph,NSURL *url){
+        [actions addObject:[UIAction actionWithTitle:title image:[UIImage systemImageNamed:glyph] identifier:nil handler:^(__unused UIAction *action){
+            [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL success){
+                if(!success && [url isEqual:store])
+                    [UIApplication.sharedApplication openURL:bot options:@{} completionHandler:nil];
+            }];
+        }]];
+    };
+    link(@"Скачать через бота",@"arrow.down.circle.fill",bot);
+    link(@"Канал UnityTok",@"paperplane.fill",channel);
+    if([UIApplication.sharedApplication canOpenURL:store])link(@"Открыть UnityStore",@"bag.fill",store);
+    [CLDInfoCard showInWindow:vc.view.window title:[@"Доступна UnityTok " stringByAppendingString:version]
+        body:@"В боте выбери UnityTok, чтобы скачать IPA. В канале можно посмотреть, что изменилось в этой версии." actions:actions];
 }
 static void UTUpdates(void){
     if(utLastCheck && CACurrentMediaTime()-utLastCheck<14400)return;
@@ -98,6 +111,10 @@ static void UTUpdates(void){
 }
 static NSMapTable *utSimpleViews;
 static BOOL utDim;
+static void UTReassertChrome(void);
+static void UTUpdateEyeVisibility(void);
+extern void UTResetIdleOpacity(void);
+BOOL UTManualScreenActive(void){return utDim;}
 static NSHashTable<UIView *> *utRails,*utTops;
 static char utRailOffset,utRailAlpha,utDimAlpha;
 static __weak UIViewController *utFeedHost;
@@ -170,6 +187,7 @@ static void UTNativeScreen(UIViewController *page,BOOL on){
         if(utCleanPage && self==CLDSafeKV(utCleanPage,@"tableViewService"))UTMarkClean(model);
     }
     %orig;
+    if(utDim && NSThread.isMainThread)UTReassertChrome();
 }
 - (void)tableView:(id)table willDisplayCell:(id)cell forRowAtIndexPath:(id)indexPath {
     BOOL clean=NSThread.isMainThread && utCleanPage && self==CLDSafeKV(utCleanPage,@"tableViewService");
@@ -180,8 +198,108 @@ static void UTNativeScreen(UIViewController *page,BOOL on){
         UTNativeScreen(utCleanPage,YES);
         if(model && [model isKindOfClass:NSClassFromString(@"TTKFeedAwemeModel")] && [(id)self respondsToSelector:@selector(updatePureModeForCell:withModel:)])
             [(id<UTFeedNative>)self updatePureModeForCell:cell withModel:model];
+        UTReassertChrome();
     }
 }
+%end
+// Preserve TikTok's most recent visibility request, even when it reuses a photo
+// cell or resets the tab bar during interactive paging. Alpha is left to UIKit.
+static NSHashTable<UIView *> *utChrome;
+static char utRequestedHidden;
+static __weak UIView *utApplyingMask;
+static BOOL UTMaskChrome(UIView *view) {
+    UIView *feed=utCleanPage.viewIfLoaded;
+    if(!utDim || !view.window || view.window!=feed.window)return NO;
+    return [view isDescendantOfView:feed] || [view isKindOfClass:NSClassFromString(@"TTKTabBar")];
+}
+static BOOL UTChromeHidden(UIView *view, BOOL requested) {
+    if(view==utApplyingMask)return requested;
+    BOOL mask=UTMaskChrome(view);
+    if(mask || objc_getAssociatedObject(view,&utRequestedHidden))
+        objc_setAssociatedObject(view,&utRequestedHidden,mask?@(requested):nil,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return mask || requested;
+}
+static void UTApplyChrome(UIView *view) {
+    NSNumber *prior=objc_getAssociatedObject(view,&utRequestedHidden);
+    BOOL mask=UTMaskChrome(view);
+    if(!mask && !prior)return;
+    if(mask && !prior)
+        objc_setAssociatedObject(view,&utRequestedHidden,@(view.hidden),OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if(!mask)objc_setAssociatedObject(view,&utRequestedHidden,nil,OBJC_ASSOCIATION_ASSIGN);
+    BOOL hidden=mask || prior.boolValue;
+    if(view.hidden==hidden)return;
+    UIView *previous=utApplyingMask;
+    utApplyingMask=view;
+    @try { view.hidden=hidden; } @finally { utApplyingMask=previous; }
+}
+// Translate the native group rather than flipping its text, photos or icon art.
+// Pick the highest narrow container so the hit-test path travels with the controls.
+static void UTTrackChrome(UIView *view) {
+    if(!utChrome)utChrome=[NSHashTable weakObjectsHashTable];
+    if(view.window)[utChrome addObject:view];else [utChrome removeObject:view];
+    UTApplyChrome(view);
+}
+static void UTReassertChrome(void) {
+    for(UIView *view in utChrome.allObjects)UTApplyChrome(view);
+    if(utDim)for(UIView *view in utSimpleViews)if(view.alpha>.001)view.alpha=0;
+}
+%hook TTKUpvoteInteractionBubbleContainerView
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+- (void)layoutSubviews { %orig; if(utDim)UTApplyChrome((UIView *)self); }
+%end
+%hook TTKUpvoteBubbleControllerView
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+- (void)layoutSubviews { %orig; if(utDim)UTApplyChrome((UIView *)self); }
+%end
+%hook TTKUpvoteBubbleScrollerView
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+- (void)layoutSubviews { %orig; if(utDim)UTApplyChrome((UIView *)self); }
+%end
+%hook TTKUpvoteBubbleElementWhiteWhoRepostedView
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+- (void)layoutSubviews { %orig; if(utDim)UTApplyChrome((UIView *)self); }
+%end
+%hook TTKFeedPhotoPageControl
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+%end
+%hook AWEPlayInteractionMusicView
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+%end
+%hook TTKTabBar
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+- (void)layoutSubviews { %orig; if(utDim)UTApplyChrome((UIView *)self); }
+%end
+%hook AWEPlayInteractionAuthorView
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+- (void)layoutSubviews { %orig; if(utDim)UTApplyChrome((UIView *)self); }
+%end
+%hook AWEPlayInteractionAuthorUserNameButton
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+- (void)layoutSubviews { %orig; if(utDim)UTApplyChrome((UIView *)self); }
+%end
+%hook AWEPlayInteractionDescriptionLabel
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+- (void)layoutSubviews { %orig; if(utDim)UTApplyChrome((UIView *)self); }
+%end
+%hook AWEPlayInteractionDescriptionTailLabel
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+- (void)layoutSubviews { %orig; if(utDim)UTApplyChrome((UIView *)self); }
+%end
+%hook _TtC24TikTokFeedInteractionBiz25TitlePanelDescriptionView
+- (void)didMoveToWindow { %orig; UTTrackChrome((UIView *)self); }
+- (void)setHidden:(BOOL)value { %orig(UTChromeHidden((UIView *)self,value)); }
+- (void)layoutSubviews { %orig; if(utDim)UTApplyChrome((UIView *)self); }
 %end
 static void UTDimView(UIView *v,BOOL on){
     NSNumber *prior=objc_getAssociatedObject(v,&utDimAlpha);
@@ -210,7 +328,7 @@ static NSInteger UTRailRole(UIView *slot){
         if([s containsString:@"like"]||[s containsString:@"digg"]||[s containsString:@"нравит"]||[s containsString:@"лайк"])return 2;
         if([s containsString:@"comment"]||[s containsString:@"коммент"])return 3;
         if([s containsString:@"collectbutton"]||[s containsString:@"_collect"]||[s containsString:@"favorite"]||[s containsString:@"bookmark"]||[s containsString:@"избран"]||[s containsString:@"сохран"])return 4;
-        if([s containsString:@"share"]||[s containsString:@"поделит"])return 5;
+        if([s containsString:@"share"]||[s containsString:@"поделит"]||[s containsString:@"пересла"]||[s containsString:@"forward"])return 5;
         [q addObjectsFromArray:v.subviews];
     }
     return 0;
@@ -274,6 +392,7 @@ void UTLayoutRail(UIView *rail){
     }];
     objc_setAssociatedObject(rail,&busy,nil,OBJC_ASSOCIATION_ASSIGN);
 }
+static UIButton *utRepost;
 static UIButton *utEye;
 static __weak UIView *utEyeRoot;
 static __weak UIViewController *utAlbum;
@@ -282,6 +401,57 @@ static UILabel *utPhotoLabel;
 static BOOL utSyncingAlbum;
 static void UTSimple(UIView *root);
 
+// In-app pushes can be presented without a view controller. Keep them
+// independent of the persistent clean-screen state and the native player.
+static NSHashTable<UIView *> *utPushViews;
+static BOOL UTBannerVisible(UIWindow *window) {
+    for(UIView *item in utPushViews.allObjects) {
+        if(!item.window || item.window.windowScene!=window.windowScene)continue;
+        BOOL visible=YES;
+        for(UIView *p=item;p;p=p.superview)if(p.hidden || p.alpha<.01){visible=NO;break;}
+        if(visible && CGRectIntersectsRect([item convertRect:item.bounds toView:window],window.bounds))return YES;
+    }
+    return NO;
+}
+static void UTUpdateEyeVisibility(void) {
+    if(!utEye.window)return;
+    utEye.hidden=UTFeedBlocked(utFeedHost) || UTBannerVisible(utEye.window);
+}
+static void UTTrackPush(UIView *view) {
+    if(!utPushViews)utPushViews=[NSHashTable weakObjectsHashTable];
+    if(view.window)[utPushViews addObject:view];else [utPushViews removeObject:view];
+    UTUpdateEyeVisibility();
+}
+%hook TTKInAppPushContainerView
+- (void)didMoveToWindow { %orig; UTTrackPush((UIView *)self); }
+- (void)layoutSubviews { %orig; UTUpdateEyeVisibility(); }
+- (void)setHidden:(BOOL)value { %orig; UTUpdateEyeVisibility(); }
+- (void)setAlpha:(CGFloat)value { %orig; UTUpdateEyeVisibility(); }
+%end
+%hook TTKInAppPushTemplateContainerView
+- (void)didMoveToWindow { %orig; UTTrackPush((UIView *)self); }
+- (void)layoutSubviews { %orig; UTUpdateEyeVisibility(); }
+- (void)setHidden:(BOOL)value { %orig; UTUpdateEyeVisibility(); }
+- (void)setAlpha:(CGFloat)value { %orig; UTUpdateEyeVisibility(); }
+%end
+%hook TTKCampaignInAppPushView
+- (void)didMoveToWindow { %orig; UTTrackPush((UIView *)self); }
+- (void)layoutSubviews { %orig; UTUpdateEyeVisibility(); }
+- (void)setHidden:(BOOL)value { %orig; UTUpdateEyeVisibility(); }
+- (void)setAlpha:(CGFloat)value { %orig; UTUpdateEyeVisibility(); }
+%end
+%hook TTKCampaignNewInAppPushView
+- (void)didMoveToWindow { %orig; UTTrackPush((UIView *)self); }
+- (void)layoutSubviews { %orig; UTUpdateEyeVisibility(); }
+- (void)setHidden:(BOOL)value { %orig; UTUpdateEyeVisibility(); }
+- (void)setAlpha:(CGFloat)value { %orig; UTUpdateEyeVisibility(); }
+%end
+%hook TTKIMMessageNewPushView
+- (void)didMoveToWindow { %orig; UTTrackPush((UIView *)self); }
+- (void)layoutSubviews { %orig; UTUpdateEyeVisibility(); }
+- (void)setHidden:(BOOL)value { %orig; UTUpdateEyeVisibility(); }
+- (void)setAlpha:(CGFloat)value { %orig; UTUpdateEyeVisibility(); }
+%end
 @protocol UTAlbumMode <NSObject>
 - (void)syncClearModeStateWithEnabled:(BOOL)enabled forceRefresh:(BOOL)refresh;
 @end
@@ -322,6 +492,35 @@ static CGFloat UTPhotoBaseline(UIWindow *window){
     }
     return fallback;
 }
+static BOOL UTPhotoChrome(UIView *v){
+    if(v==utPhotoLabel || v==utEye || v.bounds.size.height>115)return NO;
+    NSString *name=NSStringFromClass(v.class);
+    if([v isKindOfClass:UIPageControl.class])return utAlbum.viewIfLoaded.window!=nil;
+    if([v isKindOfClass:UIImageView.class])return NO;
+    static NSArray *tokens;static dispatch_once_t once;
+    dispatch_once(&once,^{tokens=@[@"PhotoPageControl",@"PageIndicator",@"PhotoIndex",@"PageCount",@"PhotoCounter",@"MusicMarquee",@"MusicSlotView",@"MusicInfo",@"InteractionMusic",@"MafLabel",@"MayKnow",@"FamiliarLabel",@"SocialRelationTag",@"FriendReason",@"RecommendReason",@"RelationLabel",@"SocialProof",@"FeedTagView"];});
+    for(NSString *token in tokens)if([name containsString:token])return YES;
+    if(![v isKindOfClass:UILabel.class])return NO;
+    NSString *s=((UILabel *)v).text;
+    if(!s.length)return NO;
+    if([s hasPrefix:@"Содержит:"]||[s hasPrefix:@"Contains:"]||[s localizedCaseInsensitiveContainsString:@"вероятные знакомые"]||[s localizedCaseInsensitiveContainsString:@"people you may know"])return YES;
+    return s.length<16 && [s containsString:@"/"] && [s rangeOfString:@"^\\s*\\d{1,3}\\s*/\\s*\\d{1,3}\\s*$" options:NSRegularExpressionSearch].location!=NSNotFound;
+}
+static void UTFilterPhoto(UIView *root){
+    if(!utDim||!root.window)return;
+    if(!utSimpleViews)utSimpleViews=[NSMapTable weakToStrongObjectsMapTable];
+    NSMutableArray *q=[root.subviews mutableCopy];
+    for(int i=0;i<q.count && i<700;i++){
+        UIView *v=q[i];
+        if(v==utPhotoLabel||v.hidden||v.alpha<.01||v==utEye)continue;
+        if(UTPhotoChrome(v)){
+            UIView *plate=v.superview;
+            if([v isKindOfClass:UILabel.class] && plate.bounds.size.width<=90 && plate.bounds.size.height<40 && plate.subviews.count<=2)v=plate;
+            if(![utSimpleViews objectForKey:v])[utSimpleViews setObject:@(v.alpha) forKey:v];
+            v.alpha=0;
+        }else if(q.count<700)[q addObjectsFromArray:v.subviews];
+    }
+}
 static void UTPhotoStatus(UIViewController *album){
     if(!utEye.window || !UTKeepAlbum(album) || ![CLDSafeKV(album,@"currentPageRegardedAsPhoto") boolValue]){
         [utPhotoLabel removeFromSuperview];return;
@@ -339,8 +538,10 @@ static void UTPhotoStatus(UIViewController *album){
     utPhotoLabel.text=total>1 && index<total?[NSString stringWithFormat:@"Фото · %lu/%lu",(unsigned long)index+1,(unsigned long)total]:@"Фото";
     [utPhotoLabel sizeToFit];
     UIWindow *window=utEye.window;
-    utPhotoLabel.center=CGPointMake(CGRectGetMidX(window.bounds),round(UTPhotoBaseline(window)-12-utPhotoLabel.bounds.size.height*.5));
-    if(utPhotoLabel.superview!=utEye.window)[utEye.window addSubview:utPhotoLabel];
+    UIView *host=utEye.superview;
+    if(utPhotoLabel.superview!=host)[host addSubview:utPhotoLabel];
+    CGPoint point=CGPointMake(CGRectGetMidX(window.bounds),round(UTPhotoBaseline(window)-12-utPhotoLabel.bounds.size.height*.5));
+    utPhotoLabel.center=[window convertPoint:point toView:host];
 }
 static void UTRefreshAlbum(UIViewController *album){
     if(utSyncingAlbum || !UTKeepAlbum(album))return;
@@ -352,10 +553,22 @@ static void UTRefreshAlbum(UIViewController *album){
             [(id<UTAlbumMode>)album syncClearModeStateWithEnabled:YES forceRefresh:YES];
         for(UIView *rail in utRails.allObjects)
             if([rail isDescendantOfView:utCleanPage.viewIfLoaded])UTDimView(rail,YES);
+        UTReassertChrome();
+        UTFilterPhoto(album.viewIfLoaded);
         UTPhotoStatus(album);
     } @finally {utSyncingAlbum=NO;}
 }
 %hook AWEPlayPhotoAlbumViewController
+- (void)p_setPageIndicatorText:(id)text forLabel:(UILabel *)label {
+    %orig;
+    if(UTKeepAlbum((UIViewController *)self) && [label isKindOfClass:UILabel.class]){
+        UIView *parent=label.superview;
+        UIView *plate=parent && parent.bounds.size.width<=90 && parent.bounds.size.height<=40?parent:label;
+        if(!utSimpleViews)utSimpleViews=[NSMapTable weakToStrongObjectsMapTable];
+        if(![utSimpleViews objectForKey:plate])[utSimpleViews setObject:@(plate.alpha) forKey:plate];
+        plate.alpha=0;
+    }
+}
 - (void)containerDidFullyDisplayWithReason:(NSInteger)reason {
     %orig;
     UIViewController *album=(UIViewController *)self;
@@ -458,15 +671,59 @@ static UIImage *UTEyeImage(CGFloat width,CGFloat line){
     cached=[image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     return cached;
 }
+// The scene asks its root, which can delegate visibility past the feed.
+static __weak UIViewController *utStatusRoot;
+static BOOL utStatusHidden(UIViewController *owner){
+    return utDim && utStatusRoot==owner && utFeedHost && !UTFeedBlocked(utFeedHost)
+        && utFeedHost.viewIfLoaded.window.rootViewController==owner;
+}
+static void UTInstallStatusOwner(UIViewController *root){
+    static char installed;
+    Class cls=object_getClass(root);
+    if(!cls || objc_getAssociatedObject(cls,&installed))return;
+    SEL hidden=@selector(prefersStatusBarHidden),child=@selector(childViewControllerForStatusBarHidden);
+    Method h=class_getInstanceMethod(cls,hidden),c=class_getInstanceMethod(cls,child);
+    if(!h || !c)return;
+    IMP oldHidden=method_getImplementation(h),oldChild=method_getImplementation(c);
+    IMP newHidden=imp_implementationWithBlock(^BOOL(UIViewController *owner){
+        return utStatusHidden(owner) || ((BOOL(*)(id,SEL))oldHidden)(owner,hidden);
+    });
+    IMP newChild=imp_implementationWithBlock(^UIViewController *(UIViewController *owner){
+        if(utStatusHidden(owner))return nil;
+        return ((UIViewController *(*)(id,SEL))oldChild)(owner,child);
+    });
+    class_replaceMethod(cls,hidden,newHidden,method_getTypeEncoding(h));
+    class_replaceMethod(cls,child,newChild,method_getTypeEncoding(c));
+    objc_setAssociatedObject(cls,&installed,@YES,OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+static void UTRefreshStatus(void){
+    UIViewController *prior=utStatusRoot;
+    UIViewController *next=utDim?utFeedHost.viewIfLoaded.window.rootViewController:nil;
+    if(next)UTInstallStatusOwner(next);
+    utStatusRoot=next;
+    if(prior!=next)[prior setNeedsStatusBarAppearanceUpdate];
+    [next setNeedsStatusBarAppearanceUpdate];
+}
 static void UTSimple(UIView *root){
     CLDSettings *prefs=CLDSettings.shared;
     if(root && UTFeedBlocked(utFeedHost))root=nil;
     BOOL simple=[prefs boolForKey:@"feed.simple"];
+    BOOL sameRoot=utEyeRoot==root;
     utEyeRoot=root; BOOL eye=root.window && [prefs boolForKey:@"ut.eye"];
 
     BOOL wasClean=utDim;
     utDim=eye && UTDimEnabled();
+    if(utDim || !root)[utRepost removeFromSuperview];
+    if(utDim && !wasClean)UTResetIdleOpacity();
+    if(wasClean && !utDim)UTReassertChrome();
     UTNativeScreen(utFeedHost,utDim);
+    if(wasClean!=utDim || (utDim && utStatusRoot!=root.window.rootViewController)){
+        UTRefreshStatus();
+        [utFeedHost setNeedsStatusBarAppearanceUpdate];
+        [utFeedHost.parentViewController setNeedsStatusBarAppearanceUpdate];
+        [UTWindow().rootViewController setNeedsStatusBarAppearanceUpdate];
+    }
+    if(utDim)UTReassertChrome();
     if(!eye){[utEye removeFromSuperview];utEye=nil;}
     else {
         if(!utEye){
@@ -477,8 +734,9 @@ static void UTSimple(UIView *root){
             [utEye addAction:[UIAction actionWithHandler:^(UIAction *a){if(![CLDSettings.shared boolForKey:@"ut.eye"]||!utEyeRoot.window)return;[NSUserDefaults.standardUserDefaults setBool:!utDim forKey:@"unitytok.eye.active"];UTSimple(utEyeRoot);}] forControlEvents:UIControlEventTouchUpInside];
         }
         UIWindow *window=root.window;
-        if(utEye.superview!=window)[window addSubview:utEye];
-        [window bringSubviewToFront:utEye];
+        UIView *host=window.rootViewController.viewIfLoaded ?: root;
+        if(utEye.superview!=host)[host addSubview:utEye];
+        UTUpdateEyeVisibility();
         CGFloat y=window.safeAreaInsets.top+24;
         NSValue *anchor=objc_getAssociatedObject(window,sel_registerName("utExpressiveTabsCenter"));
         if(anchor && fabs(anchor.CGPointValue.y-y)<22)y=anchor.CGPointValue.y;
@@ -496,7 +754,7 @@ static void UTSimple(UIView *root){
             center=inset+CGRectGetMaxX(window.bounds)-window.safeAreaInsets.right-CGRectGetMidX(search);
             glyph=search.size.width;
         }
-        utEye.frame=CGRectMake(center-22,y-22,44,44);
+        utEye.frame=[window convertRect:CGRectMake(center-22,y-22,44,44) toView:host];
         utEye.layer.shadowOpacity=0;
         utEye.layer.borderWidth=0;
         utEye.accessibilityValue=utDim?@"Включён":@"Выключен";
@@ -515,8 +773,10 @@ static void UTSimple(UIView *root){
         if(utAlbum && (!wasClean || prior!=utAlbum))UTRefreshAlbum(utAlbum);
         else UTPhotoStatus(utAlbum);
     }
-    for(UIView *v in utSimpleViews)v.alpha=[[utSimpleViews objectForKey:v] doubleValue];
-    [utSimpleViews removeAllObjects];
+    if(!sameRoot || !utDim || !wasClean) {
+        for(UIView *v in utSimpleViews)v.alpha=[[utSimpleViews objectForKey:v] doubleValue];
+        [utSimpleViews removeAllObjects];
+    }
     for(UIView *bar in utTops.allObjects)UTDimView(bar,utDim && bar.window==root.window);
     for(UIView *rail in utRails.allObjects)UTLayoutRail(rail);
     if(!root)return;
@@ -549,14 +809,14 @@ static void UTSimple(UIView *root){
         UIView *v=q[i];NSString *name=NSStringFromClass(v.class);
         if(v.hidden || v.alpha<.01 || v==utEye || !v.window)continue;
 
-        if([utRails containsObject:v] || [utTops containsObject:v] || [utSimpleViews objectForKey:v])continue;
+        if([utRails containsObject:v] || [utTops containsObject:v] || [utSimpleViews objectForKey:v] || (utDim && [utChrome containsObject:v]))continue;
         BOOL top=[name containsString:@"SearchButton"]||[name containsString:@"LiveButton"];
         BOOL action=[name containsString:@"Interaction"]||[name containsString:@"Button"];
         BOOL hide=((simple||avatar)&&[name containsString:@"PlayInteractionUserAvatar"])||
         (simple&&([name containsString:@"PlayInteractionMusic"]||[name containsString:@"MusicTitle"]||[name containsString:@"MusicMarquee"]))||
         (action&&((like&&([name containsString:@"Digg"]||[name containsString:@"Like"]))||(comment&&[name containsString:@"Comment"])||(save&&([name containsString:@"Collect"]||[name containsString:@"Favorite"]))||(share&&[name containsString:@"Share"])));
         BOOL caption=[name containsString:@"PlayInteractionDescription"] || [name containsString:@"PlayInteractionAuthor"] || [name containsString:@"PhotoAlbumTag"] || [name containsString:@"PhotoModeTag"] || [name containsString:@"TitlePanelDescription"];
-        BOOL fade=utDim&&(caption||top||[name containsString:@"TabBar"]||[name containsString:@"InteractionButton"]||
+        BOOL fade=utDim&&(UTPhotoChrome(v)||caption||top||[name containsString:@"TabBar"]||[name containsString:@"InteractionButton"]||
             [name containsString:@"PlayInteractionMusic"] || [name containsString:@"PlayInteractionUserAvatar"]);
         // Preserve the native exit, pause, speed and seek controls.
         if(utDim && ([name containsString:@"ClearMode"] || [name containsString:@"ProgressSlider"]))continue;
@@ -599,6 +859,172 @@ static NSString *UTVideoID(id post){
     return v.length?v:UT8String(CLDSafeKV(post,@"awemeID"));
 }
 // Match a numbered episode, never just a number or a generic tag.
+static NSString *utRepostID;
+static void UTRepostTap(void){
+    if(!utRepost.window||utDim||UTFeedBlocked(utFeedHost)||![CLDSettings.shared boolForKey:@"feed.quickRepost"])return;
+    id video=CLDSafeKV(utFeedHost,@"currentPlayingAweme")?:CLDSafeKV(utFeedHost,@"currentAweme");
+    NSString *aid=UTVideoID(video);
+    if(!aid.longLongValue||![aid isEqual:utRepostID])return;
+    if([CLDSafeKV(video,@"isAd") boolValue] || [CLDSafeKV(video,@"isPrivate") boolValue])return;
+    @try{
+        Class cls=NSClassFromString(@"TTKUpvoteService");SEL shared=NSSelectorFromString(@"sharedService");
+        id service=[cls respondsToSelector:shared]?((id(*)(id,SEL))objc_msgSend)(cls,shared):nil;
+        SEL lookup=NSSelectorFromString(@"getUpvoteDataControllerWithAwemeId:");
+        id dc=[service respondsToSelector:lookup]?((id(*)(id,SEL,id))objc_msgSend)(service,lookup,aid):nil;
+        Class config=NSClassFromString(@"TTKUpvoteConfigImpl");
+        SEL verify=NSSelectorFromString(@"upvoteEnableWithAwemeModel:");
+        id policy=[config respondsToSelector:shared]?((id(*)(id,SEL))objc_msgSend)(config,shared):nil;
+        if([policy respondsToSelector:verify] && !((BOOL(*)(id,SEL,id))objc_msgSend)(policy,verify,video))return;
+        if(CLDSafeKV(dc,@"myUpvote")){utRepost.tintColor=CLDTheme.shared.accentBright;return;}
+        if([CLDSafeKV(dc,@"publishRequesting") boolValue])return;
+        SEL create=NSSelectorFromString(@"createMyUpvote"),send=NSSelectorFromString(@"publishUpvoteWithModel:");
+        id request=[NSClassFromString(@"TTKUpvoteDataControllerPublishModel") new];
+        if(request && [dc respondsToSelector:create] && [dc respondsToSelector:send]){
+            id upvote=((id(*)(id,SEL))objc_msgSend)(dc,create);
+            if(upvote){
+                [request setValue:video forKey:@"awemeModel"];
+                [request setValue:upvote forKey:@"upvote"];
+                utRepost.enabled=NO;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{utRepost.enabled=YES;});
+                ((void(*)(id,SEL,id))objc_msgSend)(dc,send,request);
+                return;
+            }
+        }
+    }@catch(__unused NSException *e){}
+    utRepost.accessibilityValue=@"Репост недоступен";
+    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeWarning];
+}
+// Match the icon itself. A native rail cell can include an asymmetric touch
+// margin and the share count, so its geometric centre isn't the icon centre.
+static CGRect UTShareImageBox(UIView *cell){
+    NSMutableArray<UIView *> *queue=[NSMutableArray arrayWithObject:cell];
+    CGRect best=CGRectZero;
+    for(NSUInteger i=0;i<queue.count && i<40;i++){
+        UIView *v=queue[i];
+        if(v.hidden || v.alpha<.01)continue;
+        if([v isKindOfClass:UIImageView.class] && ((UIImageView *)v).image){
+            CGRect rect=[v convertRect:v.bounds toView:cell];
+            CGFloat size=MIN(rect.size.width,rect.size.height);
+            if(size>=20 && size<=42 && size>MIN(best.size.width,best.size.height))best=rect;
+        }
+        [queue addObjectsFromArray:v.subviews];
+    }
+    return best;
+}
+@interface UTRailRepostButton : UIButton
+@property(nonatomic,weak) UIView *shareCell;
+@property(nonatomic) CGRect referenceBox;
+@property(nonatomic) CGSize slotSize;
+@end
+@implementation UTRailRepostButton
+- (CGSize)intrinsicContentSize {
+    return _slotSize.width>0?_slotSize:CGSizeMake(56,58);
+}
+- (CGRect)imageRectForContentRect:(CGRect)content {
+    UIView *cell=_shareCell;
+    if(!cell || !self.superview || cell.superview!=self.superview || CGRectIsEmpty(content))return [super imageRectForContentRect:content];
+    CGRect ref=_referenceBox;
+    CGFloat side=CGRectIsEmpty(ref)?29:MIN(32,MAX(27,MIN(ref.size.height,ref.size.width)));
+    side=MIN(side,MIN(content.size.width,content.size.height));
+    CGFloat cx=CGRectIsEmpty(ref)?CGRectGetMidX(cell.bounds):CGRectGetMidX(ref);
+    CGFloat cy=CGRectIsEmpty(ref)?CGRectGetMidY(content):CGRectGetMidY(ref);
+    CGFloat x=[cell convertPoint:CGPointMake(cx,0) toView:self].x;
+    CGFloat left=MAX(CGRectGetMinX(content),MIN(CGRectGetMaxX(content)-side,x-side/2));
+    CGFloat top=MAX(CGRectGetMinY(content),MIN(CGRectGetMaxY(content)-side,cy-side/2));
+    return CGRectMake(left,top,side,side);
+}
+@end
+static UIImage *UTRepostGlyph(void){
+    UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc]initWithSize:CGSizeMake(32,32)];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx){
+        CGContextRef g=ctx.CGContext;
+        CGContextTranslateCTM(g,16,16);
+        CGContextScaleCTM(g,.412,.45);
+        [UIColor.whiteColor setFill];[UIColor.whiteColor setStroke];
+        for(int i=0;i<2;i++){
+            UIBezierPath *path=[UIBezierPath bezierPath];
+            [path moveToPoint:CGPointMake(-22,-14)];
+            [path addLineToPoint:CGPointMake(-22,12)];
+            [path addQuadCurveToPoint:CGPointMake(-9,24) controlPoint:CGPointMake(-22,24)];
+            [path addLineToPoint:CGPointMake(0,24)];
+            path.lineWidth=11;path.lineCapStyle=kCGLineCapButt;[path stroke];
+            UIBezierPath *arrow=[UIBezierPath bezierPath];
+            [arrow moveToPoint:CGPointMake(-24,-29)];
+            [arrow addQuadCurveToPoint:CGPointMake(-20,-29) controlPoint:CGPointMake(-22,-31)];
+            [arrow addLineToPoint:CGPointMake(-7,-13)];
+            [arrow addQuadCurveToPoint:CGPointMake(-9,-9) controlPoint:CGPointMake(-5,-9)];
+            [arrow addLineToPoint:CGPointMake(-35,-9)];
+            [arrow addQuadCurveToPoint:CGPointMake(-37,-13) controlPoint:CGPointMake(-39,-9)];
+            [arrow closePath];[arrow fill];
+            CGContextRotateCTM(g,M_PI);
+        }
+    }];
+}
+static UIStackView *UTActionStack(UIView *v,int depth){
+    if([v isKindOfClass:UIStackView.class] && ((UIStackView *)v).axis==UILayoutConstraintAxisVertical &&
+       ((UIStackView *)v).arrangedSubviews.count>=3)return (UIStackView *)v;
+    if(depth>0)for(UIView *child in v.subviews){
+        UIStackView *stack=UTActionStack(child,depth-1);
+        if(stack)return stack;
+    }
+    return nil;
+}
+static void UTPositionRepost(UIViewController *host){
+    UIView *root=host.viewIfLoaded;
+    UIView *target=nil;
+    NSString *aid=nil;
+    if(!utDim && !UTFeedBlocked(host) && [CLDSettings.shared boolForKey:@"feed.quickRepost"]){
+        aid=UTVideoID(CLDSafeKV(host,@"currentPlayingAweme")?:CLDSafeKV(host,@"currentAweme"));
+        for(UIView *v in utRails.allObjects){
+            if(!v.window || v.hidden || v.alpha<.02 || ![v isDescendantOfView:root])continue;
+            CGRect frame=[v convertRect:v.bounds toView:root];
+            if(CGRectContainsPoint(root.bounds,CGPointMake(CGRectGetMidX(frame),CGRectGetMidY(frame))) && frame.size.height>60){target=v;break;}
+        }
+    }
+    if(!target||!aid.longLongValue){[utRepost removeFromSuperview];utRepostID=nil;return;}
+    if(!utRepost){
+        utRepost=[[UTRailRepostButton alloc]initWithFrame:CGRectZero];
+        utRepost.accessibilityLabel=@"Репост";utRepost.imageView.contentMode=UIViewContentModeScaleAspectFit;
+        UIImage *glyph=UTRepostGlyph();
+        utRepost.translatesAutoresizingMaskIntoConstraints=NO;
+        [utRepost setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisVertical];
+        [utRepost setImage:[glyph imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] forState:UIControlStateNormal];
+        utRepost.backgroundColor=UIColor.clearColor;
+        utRepost.layer.shadowOffset=CGSizeMake(0,1);utRepost.layer.shadowOpacity=.42;utRepost.layer.shadowRadius=2;
+        [utRepost addAction:[UIAction actionWithHandler:^(__unused UIAction *a){UTRepostTap();}] forControlEvents:UIControlEventTouchUpInside];
+    }
+    if(![aid isEqual:utRepostID]){utRepost.tintColor=UIColor.whiteColor;utRepost.accessibilityValue=nil;utRepostID=aid;}
+    UIStackView *stack=UTActionStack(target,3);
+    if(!stack){[utRepost removeFromSuperview];return;}
+    NSMutableArray *slots=[stack.arrangedSubviews mutableCopy];
+    [slots removeObject:utRepost];
+    NSUInteger shareIndex=NSNotFound,bookmark=NSNotFound;
+    for(NSUInteger i=0;i<slots.count;i++){
+        NSInteger role=UTRailRole(slots[i]);
+        if(role==4)bookmark=i;
+        if(role==5){shareIndex=i;break;}
+    }
+    if(shareIndex==NSNotFound){
+        if(bookmark!=NSNotFound && bookmark+1<slots.count)shareIndex=bookmark+1;
+        else shareIndex=MIN(4,slots.count-1);
+    }
+    UIView *share=slots[shareIndex];
+    NSUInteger index=shareIndex+1;
+    UTRailRepostButton *button=(UTRailRepostButton *)utRepost;
+    CGSize size=share.bounds.size;
+    if(size.width<30 || size.height<32 || size.height>100)size=CGSizeMake(MAX(44,stack.bounds.size.width),56);
+    if(!CGSizeEqualToSize(button.slotSize,size)){
+        button.slotSize=size;
+        [button invalidateIntrinsicContentSize];
+    }
+    button.shareCell=share;
+    button.referenceBox=UTShareImageBox(share);
+    if(button.superview!=stack || [stack.arrangedSubviews indexOfObjectIdenticalTo:button]!=index){
+        [button removeFromSuperview];
+        [stack insertArrangedSubview:button atIndex:index];
+    }
+    [button setNeedsLayout];
+}
 static NSArray *UT8Episode(NSString *text){
     if(!text.length || text.length>6000)return nil;
     static NSRegularExpression *rx,*ordinal;
@@ -744,15 +1170,76 @@ static void UTProgress(UIViewController *vc){
     if(time>2 && duration>time+2)[d setObject:@{@"id":item,@"author":author,@"time":@(time)} forKey:key];
     else if(duration>1 && time>=duration-2)[d removeObjectForKey:key];
 }
+#include "UTNextEpisode.h"
+@interface UTNextEpisodeButton : UIButton
+@property(nonatomic,strong) UILabel *episode;
+@property(nonatomic) BOOL dots;
+@end
+@implementation UTNextEpisodeButton
+- (instancetype)initWithFrame:(CGRect)frame {
+    if((self=[super initWithFrame:frame])){
+        self.backgroundColor=UIColor.clearColor;
+        self.opaque=NO;self.contentMode=UIViewContentModeRedraw;
+        _episode=[UILabel new];_episode.adjustsFontSizeToFitWidth=YES;_episode.minimumScaleFactor=.6;
+        _episode.isAccessibilityElement=NO;
+        [self addSubview:_episode];
+    }
+    return self;
+}
+- (void)setDots:(BOOL)dots {
+    _dots=dots;
+    _episode.textColor=[UIColor colorWithWhite:(dots?.95:.11) alpha:1];
+    [self setNeedsDisplay];
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat k=self.bounds.size.width/824.;
+    _episode.frame=CGRectMake(57*k,0,569*k,self.bounds.size.height);
+    _episode.font=[UIFont systemFontOfSize:50*k weight:UIFontWeightBold];
+}
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx=UIGraphicsGetCurrentContext();
+    CGContextSaveGState(ctx);
+    CGContextScaleCTM(ctx,self.bounds.size.width/824.,self.bounds.size.height/176.);
+    void (^box)(CGRect,CGFloat,CGFloat,CGFloat,CGFloat)=^(CGRect r,CGFloat radius,CGFloat fill,CGFloat edge,CGFloat line){
+        UIBezierPath *path=[UIBezierPath bezierPathWithRoundedRect:r cornerRadius:radius];
+        [[UIColor colorWithWhite:fill alpha:1] setFill];[path fill];
+        if(line){[[UIColor colorWithWhite:edge alpha:1] setStroke];path.lineWidth=line;[path stroke];}
+    };
+    if(_dots){
+        box(CGRectMake(2,2,820,172),86,.086,.91,4);
+        box(CGRectMake(16,15,792,146),73,.086,.21,2);
+        box(CGRectMake(655,16,144,144),72,.14,.4,2);
+        [[UIColor colorWithWhite:.93 alpha:1] setFill];
+        for(int i=0;i<7;i++)[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(686+i*12,83.5,9,9)] fill];
+        for(int i=1;i<=3;i++)for(int sign=-1;sign<=1;sign+=2)
+            [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(758-(i-1)*12,83.5+sign*12*i,9,9)] fill];
+    }else{
+        box(CGRectMake(1,1,822,174),87,.895,.97,2);
+        box(CGRectMake(649,15,159,146),73,.14,0,0);
+        UIBezierPath *p=[UIBezierPath bezierPath];p.lineCapStyle=kCGLineCapRound;p.lineJoinStyle=kCGLineJoinRound;p.lineWidth=10;
+        [p moveToPoint:CGPointMake(695,88)];[p addLineToPoint:CGPointMake(755,88)];
+        [p moveToPoint:CGPointMake(727,60)];[p addLineToPoint:CGPointMake(755,88)];[p addLineToPoint:CGPointMake(727,116)];
+        [[UIColor colorWithWhite:.97 alpha:1] setStroke];[p stroke];
+    }
+    CGContextRestoreGState(ctx);
+}
+- (void)setHighlighted:(BOOL)on {
+    [super setHighlighted:on];
+    [UIView animateWithDuration:UIAccessibilityIsReduceMotionEnabled()?0:.13 delay:0 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:^{
+        self.transform=on?CGAffineTransformMakeScale(.965,.965):CGAffineTransformIdentity;
+    } completion:nil];
+}
+@end
 @interface UT8Series:NSObject
 @property(nonatomic,weak) UIViewController *host;
-@property(nonatomic,strong) UIButton *button;
+@property(nonatomic,strong) UTNextEpisodeButton *button;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) id posts;
 @property(nonatomic,copy) NSString *item,*title,*uid,*kind;
 @property(nonatomic) NSInteger number;
 @property(nonatomic) BOOL requested,done;
-@property(nonatomic) CFTimeInterval started,lastProbe,lastValid;
+@property(nonatomic) CFTimeInterval lastProbe;
 @end
 @implementation UT8Series
 -(void)clear {
@@ -803,7 +1290,7 @@ static void UTProgress(UIViewController *vc){
     NSString *item=UTVideoID(model);
     if(!item.length){[self clear];return;}
     if(![item isEqual:self.item]){
-        [self clear];self.item=item;self.started=CACurrentMediaTime();self.lastProbe=self.lastValid=0;
+        [self clear];self.item=item;self.lastProbe=0;
         self.title=UTCaption(model);
         id author=CLDSafeKV(model,@"author");
         self.uid=UT8String(CLDSafeKV(author,@"userID")?:CLDSafeKV(author,@"uid"));
@@ -841,12 +1328,10 @@ static void UTProgress(UIViewController *vc){
     if(!(duration>1))duration=UT8Number(player,@"duration");
     if(seconds>1 && (duration<=1 || duration>seconds*100))duration=seconds;
     if(duration>1 && now>duration*10 && now<=duration*1000+500)now/=1000.;
-    if(!(duration>1 && now>0 && now<=duration+.5)){
-        if(self.lastValid>0 && CACurrentMediaTime()-self.lastValid<1)return;
-        if(!(seconds>1))return;
-        duration=seconds;
-        now=fmod(CACurrentMediaTime()-self.started,seconds);
-    }else self.lastValid=CACurrentMediaTime();
+    if(!isfinite(duration) || !isfinite(now) || !(duration>1 && now>0 && now<=duration+.5)){
+        self.button.hidden=YES;
+        return;
+    }
     double left=duration-now;
     if(!self.requested && left<9 && now>duration*.36){
         self.requested=YES;
@@ -859,23 +1344,25 @@ static void UTProgress(UIViewController *vc){
             }@catch(__unused NSException *exception){self.posts=nil;}
         }
     }
-    if(left>MIN(7.,duration*.45)){self.button.hidden=YES;return;}
+    if(!UTShowEpisode(duration,now)){self.button.hidden=YES;return;}
+    BOOL nothing=CLDTheme.shared.design==CLDDesignNothing;
     if(!self.button){
-        UIButtonConfiguration *style=[UIButtonConfiguration filledButtonConfiguration];
-        style.cornerStyle=UIButtonConfigurationCornerStyleCapsule;
-        UIColor *tone=CLDTheme.shared.accentBright;style.baseBackgroundColor=tone;
-        CGFloat red=0,green=0,blue=0;[tone getRed:&red green:&green blue:&blue alpha:nil];style.baseForegroundColor=(red*.299+green*.587+blue*.114>.56)?UIColor.blackColor:UIColor.whiteColor;
-        style.title=[NSString stringWithFormat:@"Следующая часть · %ld",(long)self.number+1];
-        style.image=[UIImage systemImageNamed:@"forward.end.fill"];style.imagePadding=8;
-        self.button=[UIButton buttonWithConfiguration:style primaryAction:nil];
+        self.button=[[UTNextEpisodeButton alloc]initWithFrame:CGRectZero];
+        self.button.dots=nothing;
+        self.button.episode.text=[NSString stringWithFormat:@"Следующая серия %ld",(long)self.number+1];
+        self.button.accessibilityLabel=self.button.episode.text;
         self.button.translatesAutoresizingMaskIntoConstraints=NO;
         [self.button addTarget:self action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
         [vc.view addSubview:self.button];
-        [NSLayoutConstraint activateConstraints:@[
+        NSLayoutConstraint *width=[self.button.widthAnchor constraintEqualToConstant:275];
+        width.priority=UILayoutPriorityDefaultHigh;
+        [NSLayoutConstraint activateConstraints:@[width,
+            [self.button.heightAnchor constraintEqualToAnchor:self.button.widthAnchor multiplier:176./824.],
             [self.button.centerXAnchor constraintEqualToAnchor:vc.view.centerXAnchor],
             [self.button.topAnchor constraintEqualToAnchor:vc.view.safeAreaLayoutGuide.topAnchor constant:66],
             [self.button.widthAnchor constraintLessThanOrEqualToAnchor:vc.view.widthAnchor constant:-30]]];
     }
+    if(self.button.dots!=nothing)self.button.dots=nothing;
     if(self.button.hidden || vc.view.subviews.lastObject!=self.button)[vc.view bringSubviewToFront:self.button];
     self.button.hidden=NO;
 }
@@ -890,7 +1377,17 @@ static void UTProgress(UIViewController *vc){
     %orig;
 }
 %end
+%hook AWEFeedContainerViewController
+- (BOOL)prefersStatusBarHidden {
+    if(utDim && !UTFeedBlocked(utFeedHost) && [utFeedHost.viewIfLoaded isDescendantOfView:((UIViewController *)self).viewIfLoaded])return YES;
+    return %orig;
+}
+%end
 %hook AWENewFeedTableViewController
+- (BOOL)prefersStatusBarHidden {
+    if(utDim && utFeedHost==(UIViewController *)self && !UTFeedBlocked(utFeedHost))return YES;
+    return %orig;
+}
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     utFeedHost=(UIViewController *)self;
@@ -910,6 +1407,11 @@ static void UTProgress(UIViewController *vc){
         UT8Series *live=weak;
         if(live.host==utFeedHost){
             BOOL blocked=UTFeedBlocked(live.host);
+            UTUpdateEyeVisibility();
+            if(utDim && !blocked && (utStatusRoot!=live.host.view.window.rootViewController ||
+                !live.host.view.window.windowScene.statusBarManager.statusBarHidden))UTRefreshStatus();
+            UTPositionRepost(live.host);
+            if(utDim && !blocked && utAlbum.viewIfLoaded.window)UTFilterPhoto(utAlbum.viewIfLoaded);
             if(utEye && (blocked || ![CLDSettings.shared boolForKey:@"ut.eye"]))UTSimple(nil);
             else if(!blocked && !utEye && [CLDSettings.shared boolForKey:@"ut.eye"])UTSimple(live.host.view);
         }
@@ -928,7 +1430,7 @@ static void UTProgress(UIViewController *vc){
     UT8Series *state=objc_getAssociatedObject(self,&utSeriesKey);
     if(utFeedHost==(UIViewController *)self)utFeedHost=nil;
     [state.timer invalidate];[state clear];
-    if(!utFeedHost)UTSimple(nil);
+    if(!utFeedHost){[utRepost removeFromSuperview];UTSimple(nil);}
     %orig;
 }
 %end

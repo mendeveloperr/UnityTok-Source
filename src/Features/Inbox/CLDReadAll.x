@@ -6,7 +6,7 @@
 //            call TikTok makes when you open a filter; no filter number is guessed
 //   chats    -[TIMMessageMarkAsReadOperator clientMarkAllConversationsAsReadWithSendToServer:YES]
 //            (the IM SDK's own "read all"), else the conversation-list flow's
-//            -markAllReadWithCompletion:; the ghost mode stands aside while this runs
+//            -markAllReadWithCompletion:; only the read-receipt filter is paused
 //   badge    -[TTKInboxEntranceUnreadCountItem markReadAllCount]
 // Nothing runs without the explicit long press + «Прочитать». Works on TikTok's tab button and
 // on the M3 capsule's inbox item.
@@ -21,7 +21,7 @@
 #import "CLDDownloadHUD.h"
 #import "CLDDownloader.h"
 
-extern void CLDGhostPause(double seconds);
+extern void CLDGhostPauseReads(double seconds);
 extern id CLDGhostReadOperator(void);
 
 static id CLDKV(id o, NSString *k) {
@@ -83,7 +83,6 @@ static NSOrderedSet<NSNumber *> *CLDNoticeFilters(id manager) {
 #pragma mark - read
 
 static void CLDReadAllNow(void) {
-    CLDGhostPause(8.0);
     NSMutableArray<NSString *> *done = [NSMutableArray array];
 
     // Notices (activity, followers, system…).
@@ -187,6 +186,7 @@ static void CLDReadAllNow(void) {
         SEL batch = NSSelectorFromString(@"batchMarkConversationsAsReadWithConversationIDs:completion:");
         if (ids.count && [reader respondsToSelector:batch]) {
             @try {
+                CLDGhostPauseReads(8.0);
                 ((void (*)(id, SEL, id, id))objc_msgSend)(reader, batch, ids.array, ^{ CLDLog(@"read all: batch of chats read"); });
                 [done addObject:[NSString stringWithFormat:CLDL(@"непрочитанные чаты (%lu)"), (unsigned long)ids.count]];
             } @catch (__unused NSException *e) {}
@@ -201,10 +201,12 @@ static void CLDReadAllNow(void) {
     id flow = gListFlow;
     if (op && [op respondsToSelector:allSel]) {
         long long n = 0;
+        CLDGhostPauseReads(8.0);
         @try { n = ((long long (*)(id, SEL, BOOL))objc_msgSend)(op, allSel, YES); } @catch (__unused NSException *e) {}
         [done addObject:[NSString stringWithFormat:CLDL(@"чаты (%lld)"), n]];
     } else if (flow && [flow respondsToSelector:flowSel]) {
         @try {
+            CLDGhostPauseReads(8.0);
             ((void (*)(id, SEL, id))objc_msgSend)(flow, flowSel, ^{ CLDLog(@"read all: chat list flow finished"); });
             [done addObject:CLDL(@"чаты")];
         } @catch (__unused NSException *e) {}

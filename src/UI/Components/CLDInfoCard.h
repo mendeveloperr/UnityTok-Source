@@ -7,4 +7,5 @@
 // them, details smaller, and a tonal «Понятно».
 @interface CLDInfoCard : NSObject
 + (void)showWithIcon:(UIImage *)icon tint:(UIColor *)tint title:(NSString *)title body:(NSString *)body details:(NSArray<NSString *> *)details;
++ (void)showInWindow:(UIWindow *)window title:(NSString *)title body:(NSString *)body actions:(NSArray<UIAction *> *)actions;
 @end

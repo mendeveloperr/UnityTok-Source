@@ -111,8 +111,9 @@ NSString * const CLDDesignDidChangeNotification = @"CLDDesignDidChangeNotificati
 
 static CLDDesign CLDDesignNow(void) {
     NSInteger v = [CLDSettings.shared integerForKey:@"design.style"];
-    if (v==CLDDesignTikTok) return CLDDesignTikTok;
-    return v == CLDDesignNothing ? CLDDesignNothing : CLDDesignMaterial;
+    if (v == CLDDesignNothing) return CLDDesignNothing;
+    if (v == CLDDesignWinter) return CLDDesignWinter;
+    return CLDDesignExpressive;
 }
 
 // Nothing UI: light or dark, as TikTok / iOS show it now.
@@ -136,7 +137,7 @@ static BOOL CLDAppearanceLight(void) {
 }
 
 - (CLDMode)mode     { return CLDSettings.shared.mode; }
-- (BOOL)winter { return CLDDesignNow() == CLDDesignMaterial && [CLDSettings.shared boolForKey:@"theme.winter"]; }
+- (BOOL)winter { return CLDDesignNow() == CLDDesignWinter; }
 - (CLDAccent)accent { return CLDSettings.shared.accent; }
 // Style (app.style, owner 0.42): 0 Material 3 (default), 1 Liquid Glass — iOS 26 only, where
 // UIGlassEffect exists; older systems stay Material 3 whatever the setting says.
@@ -145,18 +146,24 @@ static BOOL CLDAppearanceLight(void) {
 - (NSString *)designName {
     if (self.winter) return @"NewYear UI";
     switch (CLDDesignNow()) {
-        case CLDDesignTikTok: return @"Material New";
         case CLDDesignGlass: return @"Liquid Glass";
         case CLDDesignNothing: return @"Nothing UI";
-        default: return @"Material Old";
+        default: return @"Material Expressive";
     }
 }
 - (BOOL)nothingLight { return CLDDesignNow() == CLDDesignNothing && CLDAppearanceLight(); }
-- (UIColor *)nothingRed { return [CLDTheme colorFromHex:0xD71921]; }
+- (UIColor *)nothingRed { return [CLDTheme colorFromHex:0xD71920]; }
+- (UIColor *)utNeutral:(NSUInteger)level {
+    static const unsigned dark[]={0x0C0C0E,0x1C1C1F,0x303034};
+    static const unsigned pale[]={0xE7E7E5,0xFAFAFA,0xDADADC};
+    return [CLDTheme colorFromHex:CLDAppearanceLight()?pale[level]:dark[level]];
+}
 - (UIColor *)controlOn {
+    if(self.design==CLDDesignNothing)return self.textPrimary;
     return self.accentBright;
 }
 - (UIColor *)controlOnFg {
+    if(self.design==CLDDesignNothing)return self.surface;
     CGFloat r=0,g=0,b=0,a=1;
     [self.accentBright getRed:&r green:&g blue:&b alpha:&a];
     return .299*r+.587*g+.114*b>.56?[UIColor colorWithWhite:.075 alpha:1]:UIColor.whiteColor;
@@ -226,7 +233,7 @@ static BOOL CLDAppearanceLight(void) {
 }
 
 + (NSString *)styled:(NSString *)text {
-    if (![text isKindOfClass:NSString.class] || [text containsString:@"Material New"] || [text containsString:@"Material Old"]) return text;
+    if (![text isKindOfClass:NSString.class] || [text containsString:@"Material Expressive"]) return text;
     NSString *name = CLDTheme.shared.designName;
     if([text containsString:name])return text;
     static NSRegularExpression *terms;
@@ -261,35 +268,35 @@ static BOOL CLDAppearanceLight(void) {
     [self.accentBright getHue:&h saturation:&s brightness:&b alpha:&a];
     return [UIColor colorWithHue:h saturation:MIN(.24,s*.34) brightness:level alpha:1];
 }
-- (UIColor *)bg { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [self utTone:.065];
-    if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0xF2F2F2 : 0x000000];
+- (UIColor *)bg { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignExpressive) return [self utTone:.065];
+    if (CLDDesignNow() == CLDDesignNothing) return [self utNeutral:0];
     return [CLDTheme colorFromHex:TokensFor(self.accent).bg0];
 }
-- (UIColor *)surface { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [self utTone:.145];
-    if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0xFFFFFF : 0x0F0F0F];
+- (UIColor *)surface { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignExpressive) return [self utTone:.145];
+    if (CLDDesignNow() == CLDDesignNothing) return [self utNeutral:1];
     if (CLDDesignNow() == CLDDesignGlass) return [UIColor colorWithWhite:1 alpha:0.07];
     return [CLDTheme colorFromHex:TokensFor(self.accent).surface];
 }
-- (UIColor *)surface2 { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignTikTok) return [self utTone:.205];
-    if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0xE8E8E8 : 0x1C1C1C];
+- (UIColor *)surface2 { if([CLDSettings.shared boolForKey:@"oled.blackUI"])return UIColor.blackColor; if (CLDDesignNow()==CLDDesignExpressive) return [self utTone:.205];
+    if (CLDDesignNow() == CLDDesignNothing) return [self utNeutral:2];
     if (CLDDesignNow() == CLDDesignGlass) return [UIColor colorWithWhite:1 alpha:0.11];
     return [CLDTheme colorFromHex:TokensFor(self.accent).surface2];
 }
 - (UIColor *)accentBright { return [CLDTheme adjustSaturation:[CLDTheme colorFromHex:TokensFor(self.accent).accentBright] by:[CLDTheme accentSaturation]]; }
-- (UIColor *)accentPillBg { return [CLDTheme adjustSaturation:[CLDTheme colorFromHex:TokensFor(self.accent).pillBg] by:[CLDTheme accentSaturation]]; }
-- (UIColor *)accentPillFg { return [CLDTheme adjustSaturation:[CLDTheme colorFromHex:TokensFor(self.accent).pillFg] by:[CLDTheme accentSaturation]]; }
-- (UIColor *)glow { if (CLDDesignNow()==CLDDesignTikTok) return UIColor.clearColor;
+- (UIColor *)accentPillBg { if(self.design==CLDDesignNothing)return self.textPrimary; return [CLDTheme adjustSaturation:[CLDTheme colorFromHex:TokensFor(self.accent).pillBg] by:[CLDTheme accentSaturation]]; }
+- (UIColor *)accentPillFg { if(self.design==CLDDesignNothing)return self.surface; return [CLDTheme adjustSaturation:[CLDTheme colorFromHex:TokensFor(self.accent).pillFg] by:[CLDTheme accentSaturation]]; }
+- (UIColor *)glow { if (CLDDesignNow()==CLDDesignExpressive) return UIColor.clearColor;
     if (CLDDesignNow() == CLDDesignNothing) return UIColor.clearColor;
     return [[CLDTheme colorFromHex:TokensFor(self.accent).accentBright] colorWithAlphaComponent:CLDDesignNow() == CLDDesignGlass ? 0.45 : 0.20];
 }
 - (BOOL)themed            { return self.accent == CLDAccentTheme && CLDThemeDict() != nil; }
-- (UIColor *)textPrimary  { if (CLDDesignNow()==CLDDesignTikTok) return [UIColor colorWithWhite:.97 alpha:1];
+- (UIColor *)textPrimary  { if (CLDDesignNow()==CLDDesignExpressive) return [UIColor colorWithWhite:.97 alpha:1];
     if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0x0A0A0A : 0xF5F5F5];
     if (CLDDesignNow() == CLDDesignGlass) return [CLDTheme colorFromHex:0xFFFFFF];
     return [CLDTheme colorFromHex:self.themed ? CLDThemeRGB(@"onSurface", 0xECF3EE) : 0xECF3EE];
 }
-- (UIColor *)textMuted    { if (CLDDesignNow()==CLDDesignTikTok) return [UIColor colorWithWhite:.76 alpha:1];
-    if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0x6E6E6E : 0x8E8E8E];
+- (UIColor *)textMuted    { if (CLDDesignNow()==CLDDesignExpressive) return [UIColor colorWithWhite:.76 alpha:1];
+    if (CLDDesignNow() == CLDDesignNothing) return [CLDTheme colorFromHex:CLDAppearanceLight() ? 0x57575E : 0xB8B8BF];
     if (CLDDesignNow() == CLDDesignGlass) return [UIColor colorWithWhite:1 alpha:0.62];
     return [CLDTheme colorFromHex:self.themed ? CLDThemeRGB(@"onSurfaceVariant", 0x9FB2A6) : 0x9FB2A6];
 }
@@ -304,12 +311,12 @@ static BOOL CLDAppearanceLight(void) {
 #pragma mark - Metrics
 
 - (CGFloat)cardRadius  {
-    if(CLDDesignNow()==CLDDesignTikTok)return 32;
+    if(CLDDesignNow()==CLDDesignExpressive)return 32;
     if (CLDDesignNow() == CLDDesignNothing) return 18;
     if (CLDDesignNow() == CLDDesignGlass) return 30;
     id v = self.themed ? CLDThemeDict()[@"card"] : nil; return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : 26; }
 - (CGFloat)groupRadius {
-    if(CLDDesignNow()==CLDDesignTikTok)return 24;
+    if(CLDDesignNow()==CLDDesignExpressive)return 24;
     if (CLDDesignNow() == CLDDesignNothing) return 12;
     if (CLDDesignNow() == CLDDesignGlass) return 22;
     id v = self.themed ? CLDThemeDict()[@"group"] : nil; return [v respondsToSelector:@selector(doubleValue)] ? [v doubleValue] : 18; }
@@ -319,22 +326,26 @@ static BOOL CLDAppearanceLight(void) {
 #pragma mark - Type
 
 - (UIFont *)displayFontOfSize:(CGFloat)size weight:(UIFontWeight)weight {
+    if (CLDDesignNow()==CLDDesignNothing) {
+        if(size>=24)return [UIFont fontWithName:@"Georgia-Bold" size:size] ?: [UIFont systemFontOfSize:size weight:UIFontWeightBold];
+        return [UIFont systemFontOfSize:size weight:MIN(weight,UIFontWeightSemibold)];
+    }
     UIFont *mod = CLDModFont(size, weight);   // the global font wins everywhere in the mod
     if (mod) return mod;
-    if(CLDDesignNow()==CLDDesignTikTok)weight=MAX(weight,UIFontWeightBold);
+    if(CLDDesignNow()==CLDDesignExpressive)weight=MAX(weight,UIFontWeightBold);
     UIFont *base = [UIFont systemFontOfSize:size weight:weight];
     // Nothing UI: the mono grotesk of its system texts; Liquid Glass: SF Pro, as iOS 26 itself.
-    if (CLDDesignNow() == CLDDesignNothing) return [UIFont monospacedSystemFontOfSize:size weight:MIN(weight, UIFontWeightSemibold)];
     if (CLDDesignNow() == CLDDesignGlass) return base;
     UIFontDescriptor *d = [base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
     return d ? [UIFont fontWithDescriptor:d size:size] : base;
 }
 
 - (UIFont *)bodyFontOfSize:(CGFloat)size weight:(UIFontWeight)weight {
+    if(CLDDesignNow()==CLDDesignNothing)return [UIFont systemFontOfSize:size weight:weight];
     UIFont *font=CLDModFont(size,weight);
     if(font)return font;
     UIFont *base=[UIFont systemFontOfSize:size weight:weight];
-    if(CLDDesignNow()!=CLDDesignTikTok)return base;
+    if(CLDDesignNow()!=CLDDesignExpressive)return base;
     UIFontDescriptor *desc=[base.fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignRounded];
     return desc?[UIFont fontWithDescriptor:desc size:size]:base;
 }

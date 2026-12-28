@@ -1,3 +1,5 @@
+#import "UTSwitchArt.h"
+#import "UTNothingGlyph.h"
 // UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import "UTMotion.h"
 #import "CLDRowView.h"
@@ -14,6 +16,7 @@
 //  Nothing UI   — a monochrome pill outline with a dot: on, the pill fills with ink and the dot turns
 //                 paper-coloured; the dot travels with a precise, damped ease.
 UIImage *UTInfoGlyph(CGFloat side) {
+    if(CLDTheme.shared.design==CLDDesignNothing || CLDTheme.shared.design==CLDDesignExpressive)return UTSwitchArt(CLDTheme.shared.design==CLDDesignNothing,YES,YES,NO,side);
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(side,side)];
     UIImage *icon = [renderer imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
         CGContextRef c = ctx.CGContext;
@@ -48,6 +51,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
     UIView *_knob;              // glass / nothing
     CAGradientLayer *_knobRim;
     UIImageView *_m3Check;      // 2.1.24: Material 3 — the check inside the thumb
+    UIImageView *_utTrack,*_utThumb;
     BOOL _pressed;
     NSInteger _builtFor;
 }
@@ -87,15 +91,15 @@ UIImage *UTInfoGlyph(CGFloat side) {
 - (CGRect)trackRect {
     CLDDesign d = CLDTheme.shared.design;
     // 2.1.24: Material 3's switch — a 52 × 32 track
-    if ((d == CLDDesignMaterial || d == CLDDesignTikTok)) { CGRect b = self.bounds; return CGRectMake(CGRectGetMaxX(b) - 52, CGRectGetMidY(b) - 16, 52, 32); }
-    CGSize s = d == CLDDesignGlass ? CGSizeMake(46, 28) : CGSizeMake(42, 24);
+    if ((d == CLDDesignWinter || d == CLDDesignExpressive)) { CGRect b = self.bounds; return CGRectMake(CGRectGetMaxX(b) - 52, CGRectGetMidY(b) - 16, 52, 32); }
+    CGSize s = d == CLDDesignGlass ? CGSizeMake(46, 28) : CGSizeMake(48, 28);
     CGRect b = self.bounds;
-    return CGRectMake(CGRectGetMaxX(b) - s.width + 4, CGRectGetMidY(b) - s.height / 2, s.width, s.height);
+    return CGRectMake(CGRectGetMaxX(b) - s.width + (d==CLDDesignNothing?0:4), CGRectGetMidY(b) - s.height / 2, s.width, s.height);
 }
 - (CGRect)knobRectOn:(BOOL)on {
     CLDDesign d = CLDTheme.shared.design;
     CGRect t = [self trackRect];
-    if ((d == CLDDesignMaterial || d == CLDDesignTikTok)) {   // thumb 16 off, 24 on, 28 under the finger; its middle 16 pt in from the track's end
+    if ((d == CLDDesignWinter || d == CLDDesignExpressive)) {   // thumb 16 off, 24 on, 28 under the finger; its middle 16 pt in from the track's end
         CGFloat sz = _pressed ? 28 : on ? 24 : 16, cx = on ? CGRectGetMaxX(t) - 16 : CGRectGetMinX(t) + 16;
         return CGRectMake(cx - sz / 2, CGRectGetMidY(t) - sz / 2, sz, sz);
     }
@@ -104,7 +108,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
         CGFloat x = on ? CGRectGetMaxX(t) - 2 - w : CGRectGetMinX(t) + 2;
         return CGRectMake(x, CGRectGetMinY(t) + 2, w, h);
     }
-    CGFloat dsz = on ? 12 : 9, inset = (t.size.height - dsz) / 2;   // Nothing: a dot
+    CGFloat dsz = _pressed ? 23 : 20, inset = (t.size.height - dsz) / 2;   // Nothing: a dot
     CGFloat x = on ? CGRectGetMaxX(t) - inset - dsz - 2 : CGRectGetMinX(t) + inset + 2;
     return CGRectMake(x, CGRectGetMidY(t) - dsz / 2, dsz, dsz);
 }
@@ -132,7 +136,38 @@ UIImage *UTInfoGlyph(CGFloat side) {
     CGFloat side = CGRectGetWidth(_knob.bounds);
     _winterHat.frame = CGRectMake(-1, -side * 0.53, side * 1.3, side * 0.95);
 }
+- (BOOL)utDrawSwitch:(BOOL)animated {
+    BOOL mono=CLDTheme.shared.design==CLDDesignNothing;
+    BOOL active=mono || CLDTheme.shared.design==CLDDesignExpressive;
+    _utTrack.hidden=_utThumb.hidden=!active;
+    if(!active)return NO;
+    _seal.hidden=_check.hidden=_knob.hidden=_track.hidden=_winterHat.hidden=YES;
+    if(!_utTrack){
+        _utTrack=[UIImageView new];_utThumb=[UIImageView new];
+        [self addSubview:_utTrack];[self addSubview:_utThumb];animated=NO;
+    }
+    CGRect box=self.trackRect;
+    CGFloat w=box.size.width,k=w/324;
+    box=CGRectMake(box.origin.x,CGRectGetMidY(box)-94*k,w,188*k);
+    _utTrack.frame=box;
+    NSInteger key=1+2*mono+self.on;
+    if(_utTrack.tag!=key || fabs(_utTrack.image.size.width-w)>.5){
+        _utTrack.tag=key;
+        _utTrack.image=UTSwitchArt(mono,self.on,NO,NO,w);
+        _utThumb.image=UTSwitchArt(mono,self.on,NO,YES,k*152);
+    }
+    void (^move)(void)=^{
+        self->_utThumb.bounds=CGRectMake(0,0,k*152,k*152);
+        self->_utThumb.center=CGPointMake(box.origin.x+(self.on?230:94)*k,CGRectGetMidY(box));
+        self->_utThumb.transform=self->_pressed?CGAffineTransformMakeScale(1.09,1.04):CGAffineTransformIdentity;
+    };
+    if(animated && !UIAccessibilityIsReduceMotionEnabled())
+        [UIView animateWithDuration:UTTime(.32) delay:0 usingSpringWithDamping:.78 initialSpringVelocity:.35 options:UIViewAnimationOptionBeginFromCurrentState|UIViewAnimationOptionAllowUserInteraction animations:move completion:nil];
+    else move();
+    return YES;
+}
 - (void)paint {
+    if([self utDrawSwitch:NO])return;
     CLDTheme *t = CLDTheme.shared;
     CLDDesign d = t.design;
     // 2.1.24: Material 3 draws the real M3 switch (the scalloped seal is gone)
@@ -140,14 +175,14 @@ UIImage *UTInfoGlyph(CGFloat side) {
     _check.hidden = YES;
     _track.hidden = NO;
     _knob.hidden = NO;
-    _m3Check.hidden = (d != CLDDesignMaterial && d != CLDDesignTikTok);
+    _m3Check.hidden = (d != CLDDesignWinter && d != CLDDesignExpressive);
     _builtFor = d;
     CGRect tr = [self trackRect];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _track.frame = self.bounds;
     _track.path = [UIBezierPath bezierPathWithRoundedRect:tr cornerRadius:tr.size.height / 2].CGPath;
-    if ((d == CLDDesignMaterial || d == CLDDesignTikTok)) {
+    if ((d == CLDDesignWinter || d == CLDDesignExpressive)) {
         [self m3Track];
         [self m3Knob];
         _knob.layer.shadowOpacity = 0;
@@ -165,10 +200,10 @@ UIImage *UTInfoGlyph(CGFloat side) {
         _knobRim.colors = @[ (id)[UIColor colorWithWhite:1 alpha:0.9].CGColor, (id)[UIColor colorWithWhite:1 alpha:0.0].CGColor ];
     } else {
         UIColor *ink = t.textPrimary;
-        _track.fillColor = (self.on ? ink : UIColor.clearColor).CGColor;
-        _track.strokeColor = (self.on ? ink : [ink colorWithAlphaComponent:0.55]).CGColor;
+        _track.fillColor = (self.on ? t.nothingRed : [ink colorWithAlphaComponent:.15]).CGColor;
+        _track.strokeColor = UIColor.clearColor.CGColor;
         _track.lineWidth = 1.4;
-        _knob.backgroundColor = self.on ? t.bg : [ink colorWithAlphaComponent:0.85];
+        _knob.backgroundColor = self.on ? UIColor.whiteColor : t.textPrimary;
         _knob.layer.shadowOpacity = 0;
         _knobRim.hidden = YES;
     }
@@ -190,7 +225,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
 }
 - (void)m3Knob {
     CLDTheme *t = CLDTheme.shared;
-    _knob.backgroundColor = self.on ? (t.design==CLDDesignTikTok?t.controlOnFg:[UIColor colorWithWhite:1 alpha:0.96]) : [t.textMuted colorWithAlphaComponent:0.95];
+    _knob.backgroundColor = self.on ? (t.design==CLDDesignExpressive?t.controlOnFg:[UIColor colorWithWhite:1 alpha:0.96]) : [t.textMuted colorWithAlphaComponent:0.95];
     _m3Check.tintColor = t.accentBright;
     _m3Check.alpha = self.on ? 1 : 0;
     _m3Check.frame = _knob.bounds;
@@ -199,6 +234,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
 - (void)setOn:(BOOL)on { [self setOn:on animated:NO]; }
 - (void)setOn:(BOOL)on animated:(BOOL)animated {
     _on = on;
+    if([self utDrawSwitch:animated])return;
     CLDDesign d = CLDTheme.shared.design;
     BOOL reduce = NO /* 2.1.31: Reduce Motion does not change the mod (owner) */;
     if (!animated || reduce) { [self paint]; return; }
@@ -207,7 +243,7 @@ UIImage *UTInfoGlyph(CGFloat side) {
     [CATransaction setAnimationDuration:d == CLDDesignGlass ? 0.3 : 0.22];
     [self paintTrackOnly];
     [CATransaction commit];
-    if ((d == CLDDesignMaterial || d == CLDDesignTikTok)) {   // the thumb grows as it travels, the check fades in with it
+    if ((d == CLDDesignWinter || d == CLDDesignExpressive)) {   // the thumb grows as it travels, the check fades in with it
         [UIView animateWithDuration:UTTime(0.35) delay:0 usingSpringWithDamping:UTDrag(0.72) initialSpringVelocity:0.5
                             options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                          animations:^{ [self paintKnobOnly]; } completion:nil];
@@ -222,13 +258,13 @@ UIImage *UTInfoGlyph(CGFloat side) {
 }
 - (void)paintTrackOnly {
     CLDTheme *t = CLDTheme.shared;
-    if ((t.design == CLDDesignMaterial || t.design == CLDDesignTikTok)) [self m3Track];
+    if ((t.design == CLDDesignWinter || t.design == CLDDesignExpressive)) [self m3Track];
     else if (t.design == CLDDesignGlass) {
         _track.fillColor = (self.on ? [t.accentBright colorWithAlphaComponent:0.95] : [UIColor colorWithWhite:1 alpha:0.16]).CGColor;
     } else {
         UIColor *ink = t.textPrimary;
-        _track.fillColor = (self.on ? ink : UIColor.clearColor).CGColor;
-        _track.strokeColor = (self.on ? ink : [ink colorWithAlphaComponent:0.55]).CGColor;
+        _track.fillColor = (self.on ? t.nothingRed : [ink colorWithAlphaComponent:.15]).CGColor;
+        _track.strokeColor = UIColor.clearColor.CGColor;
     }
 }
 - (void)paintKnobOnly {
@@ -238,8 +274,8 @@ UIImage *UTInfoGlyph(CGFloat side) {
     _knob.center = CGPointMake(CGRectGetMidX(kr), CGRectGetMidY(kr));
     _knob.layer.cornerRadius = kr.size.height / 2;
     [self layoutWinterHat];
-    if ((t.design == CLDDesignMaterial || t.design == CLDDesignTikTok)) [self m3Knob];
-    else if (t.design == CLDDesignNothing) _knob.backgroundColor = self.on ? t.bg : [t.textPrimary colorWithAlphaComponent:0.85];
+    if ((t.design == CLDDesignWinter || t.design == CLDDesignExpressive)) [self m3Knob];
+    else if (t.design == CLDDesignNothing) _knob.backgroundColor = self.on ? UIColor.whiteColor : t.textPrimary;
     else _knob.backgroundColor = [UIColor colorWithWhite:1 alpha:_pressed ? 0.72 : 0.97];
     _knobRim.frame = _knob.bounds;
     _knobRim.cornerRadius = kr.size.height / 2;
@@ -249,9 +285,10 @@ UIImage *UTInfoGlyph(CGFloat side) {
 - (void)setPressedLook:(BOOL)p {
     if (_pressed == p) return;
     _pressed = p;
+    if([self utDrawSwitch:YES])return;
     CLDDesign d = CLDTheme.shared.design;
     if (NO /* 2.1.31: Reduce Motion does not change the mod (owner) */) return;
-    if ((d == CLDDesignMaterial || d == CLDDesignTikTok)) {
+    if ((d == CLDDesignWinter || d == CLDDesignExpressive)) {
         [UIView animateWithDuration:UTTime(0.25) delay:0 usingSpringWithDamping:UTDrag(0.7) initialSpringVelocity:0.4
                             options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                          animations:^{ [self paintKnobOnly]; } completion:nil];
@@ -408,7 +445,7 @@ static UIColor *CLDMixColor(UIColor *a, UIColor *b, CGFloat t) {
 - (void)cldEnsureInfo {
     if (_info) return;
     _info = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_info setImage:UTInfoGlyph((CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok) ? 20 : 16) forState:UIControlStateNormal];
+    [_info setImage:UTInfoGlyph((CLDTheme.shared.design == CLDDesignWinter || CLDTheme.shared.design == CLDDesignExpressive) ? 20 : 16) forState:UIControlStateNormal];
     _info.accessibilityLabel = _detail.length ? _detail : _subtitle.text;
     [_info addTarget:self action:@selector(infoTapped) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:_info];
@@ -438,7 +475,7 @@ static UIColor *CLDMixColor(UIColor *a, UIColor *b, CGFloat t) {
     // 2.1.24: what the function does, in the same window as the badges' (the reference's (i))
     [CLDInfoCard showWithIcon:nil tint:nil title:_title.text body:_detail.length ? _detail : _subtitle.text details:@[]];
 }
-static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial || CLDTheme.shared.design == CLDDesignTikTok); }
+static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignWinter || CLDTheme.shared.design == CLDDesignExpressive); }
 // ON + a subtitle: the subtitle folds into ⓘ. Material 3 (2.1.24): a switch's words always live behind its (i).
 - (BOOL)folded { return _info && _toggle && (_toggle.isOn || CLDM3()); }   // only a switch's words fold into its (i)
 - (void)setTileFill:(UIColor *)f { _tileFill = f; [self setNeedsLayout]; }
@@ -484,7 +521,7 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
                                               attributes:@{NSFontAttributeName: [t bodyFontOfSize:14 weight:UIFontWeightRegular]} context:nil].size.height;
         return h > 22 ? 88 : 72;
     }
-    return t.design==CLDDesignTikTok?66:56;
+    return t.design==CLDDesignExpressive?66:56;
 }
 - (CLDRowTrailing)trailingKind { return _trailing; }
 - (BOOL)isOn { return _toggle.isOn; }
@@ -593,7 +630,7 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
     if (!_tile.hidden) { [self holdTile:YES]; return; }
     [UIView animateWithDuration:d == CLDDesignNothing ? 0.08 : 0.12 delay:0 options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction animations:^{
         self->_highlight.alpha = 1;
-        if (!reduce && (d != CLDDesignMaterial && d != CLDDesignTikTok)) self.transform = CGAffineTransformMakeScale(d == CLDDesignGlass ? 0.975 : 0.985, d == CLDDesignGlass ? 0.975 : 0.985);
+        if (!reduce && (d != CLDDesignWinter && d != CLDDesignExpressive)) self.transform = CGAffineTransformMakeScale(d == CLDDesignGlass ? 0.975 : 0.985, d == CLDDesignGlass ? 0.975 : 0.985);
     } completion:nil];
 }
 - (void)touchUp {
@@ -615,10 +652,10 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
     [self setNeedsLayout];
     BOOL m3 = CLDM3();
     // icons of rows: the text colour a little back (on-surface-variant)
-    _icon.tintColor = t.design==CLDDesignTikTok?t.accentBright:CLDMixColor(t.surface, t.textPrimary, 0.78);
+    _icon.tintColor = t.design==CLDDesignExpressive?t.accentBright:CLDMixColor(t.surface, t.textPrimary, 0.78);
     _highlight.backgroundColor = t.design == CLDDesignNothing ? [t.textPrimary colorWithAlphaComponent:0.06]
                                : [UIColor colorWithWhite:1 alpha:t.design == CLDDesignGlass ? 0.10 : 0.06];
-    _highlight.layer.cornerRadius = (t.design == CLDDesignMaterial || t.design == CLDDesignTikTok) ? 0 : 12;
+    _highlight.layer.cornerRadius = (t.design == CLDDesignWinter || t.design == CLDDesignExpressive) ? 0 : 12;
     _highlight.layer.cornerCurve = kCACornerCurveContinuous;
     _title.font = [t bodyFontOfSize:15 weight:UIFontWeightSemibold];
     _title.textColor = t.textPrimary;
@@ -627,10 +664,10 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
     _valueLabel.font = [t bodyFontOfSize:14 weight:UIFontWeightRegular];
     _valueLabel.textColor = t.textMuted;
     [_toggle setNeedsLayout];
-    _info.tintColor = t.accentBright;
-    _disc.tintColor=t.accentBright;
+    _info.tintColor = t.controlOn;
+    _disc.tintColor=t.controlOn;
     _chevron.tintColor = t.textMuted;
-    _separator.backgroundColor = (t.design == CLDDesignMaterial || t.design == CLDDesignTikTok) ? [UIColor colorWithWhite:1 alpha:0.06] : t.hairline;
+    _separator.backgroundColor = (t.design == CLDDesignWinter || t.design == CLDDesignExpressive) ? [UIColor colorWithWhite:1 alpha:0.06] : t.hairline;
     _title.font = t.design == CLDDesignNothing ? [t bodyFontOfSize:15 weight:UIFontWeightMedium] : _title.font;
     if (m3) {   // the reference's list type: 16 for the name, 14 for the words under it; a round, quiet (i)
         _title.font = [t bodyFontOfSize:16 weight:UIFontWeightRegular];
@@ -645,7 +682,7 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
     [super layoutSubviews];
     CLDTheme *t = CLDTheme.shared;
     CGFloat W = self.bounds.size.width, H = self.bounds.size.height, pad = 15, chip = t.chipSize;
-    BOOL tiled = _tileFill && CLDM3();
+    BOOL tiled = _tileFill && (CLDM3() || t.design==CLDDesignNothing);
     _tile.hidden = !tiled;
     if (tiled) {
         [CATransaction begin];
@@ -740,7 +777,7 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
     // 2.1.31 (owner: «убери значок в начале функций, по типу у конаты заяц, замени их на разные формы Material 3»): a row
     // starts with a Material 3 Expressive shape of its own (cookie, four-leaf, eight-leaf, burst, sunny — the same one
     // for the same row every time), in the accent's tonal colour, no picture in it.
-    BOOL hasIcon = (_keepsIcon || CLDTheme.shared.design==CLDDesignTikTok) && _icon.image != nil;
+    BOOL hasIcon = (_keepsIcon || CLDTheme.shared.design==CLDDesignExpressive) && _icon.image != nil;
     _icon.hidden = !hasIcon;
     _chip.hidden = hasIcon || !_symbolName.length;
     if (hasIcon) _icon.frame = CGRectMake(pad, (top - 24) / 2, 24, 24);
@@ -839,16 +876,17 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
 - (void)setChosen:(NSInteger)chosen { _chosen = chosen; [self paint]; [self setNeedsLayout]; }
 - (void)paint {
     CLDTheme *t = CLDTheme.shared;
-    BOOL expressive=t.design==CLDDesignTikTok;
-    _outline.hidden=expressive;
+    BOOL expressive=t.design==CLDDesignExpressive;
+    BOOL nothing=t.design==CLDDesignNothing;
+    _outline.hidden=expressive || nothing;
     _outline.strokeColor = [t.textMuted colorWithAlphaComponent:0.6].CGColor;
-    _fill.backgroundColor = expressive?t.accentBright:CLDMixColor(t.surface, t.accentBright, 0.32);
+    _fill.backgroundColor = nothing?t.textPrimary:expressive?t.accentBright:CLDMixColor(t.surface, t.accentBright, 0.32);
     for (UIView *line in _lines) line.backgroundColor = [t.textMuted colorWithAlphaComponent:0.6];
     for (NSUInteger i = 0; i < _parts.count; i++) {
         BOOL on = (NSInteger)i == _chosen;
         _parts[i].text = on ? [@"✓ " stringByAppendingString:_labels[i]] : _labels[i];
         _parts[i].font = [t bodyFontOfSize:14 weight:UIFontWeightMedium];
-        _parts[i].textColor = expressive && on?t.controlOnFg:t.textPrimary;
+        _parts[i].textColor = (expressive || nothing) && on?t.controlOnFg:t.textPrimary;
         if(expressive)_parts[i].backgroundColor=on?UIColor.clearColor:t.surface2;
     }
 }
@@ -862,7 +900,7 @@ static BOOL CLDM3(void) { return (CLDTheme.shared.design == CLDDesignMaterial ||
     for (NSUInteger i = 0; i < _lines.count; i++) _lines[i].frame = CGRectMake((i + 1) * w - 0.5, 0, 1, H);
     if (_chosen >= 0 && _chosen < (NSInteger)_parts.count) _fill.frame = CGRectMake(_chosen * w, 0, w, H);
     _fill.hidden = _chosen < 0 || _chosen >= (NSInteger)_parts.count;
-    if(CLDTheme.shared.design==CLDDesignTikTok){
+    if(CLDTheme.shared.design==CLDDesignExpressive){
         for(UIView *line in _lines)line.hidden=YES;
         for(NSUInteger i=0;i<_parts.count;i++){
             UILabel *part=_parts[i];part.clipsToBounds=YES;part.layer.cornerRadius=7;
@@ -945,16 +983,16 @@ static const NSInteger kTilePicTag = 0x71E1, kTileNameTag = 0x71E2;
             iv.frame = CGRectInset(tile.bounds, on ? 5 : 2, on ? 5 : 2);
             iv.layer.cornerRadius = on ? 10 : iv.bounds.size.width / 2;
             iv.clipsToBounds = YES;
-            tile.layer.cornerRadius = t.design==CLDDesignTikTok?26:14;
+            tile.layer.cornerRadius = t.design==CLDDesignExpressive?26:14;
             tile.layer.borderWidth = on ? 2 : 0;
             tile.layer.borderColor = t.textPrimary.CGColor;
             l.hidden = YES;
         } else {
             tile.backgroundColor = CLDMixColor(t.surface, t.textPrimary, 0.06);
-            tile.layer.cornerRadius = t.design==CLDDesignTikTok?26:20;
+            tile.layer.cornerRadius = t.design==CLDDesignExpressive?26:20;
             tile.layer.cornerCurve = kCACornerCurveContinuous;
             tile.layer.borderWidth = on ? 2 : 0;
-            tile.layer.borderColor = t.accentBright.CGColor;
+            tile.layer.borderColor = (t.design==CLDDesignNothing?t.nothingRed:t.accentBright).CGColor;
             CGFloat ih = l.text.length ? H - 40 : H - 16;
             iv.frame = CGRectMake(8, 6, _tile.width - 16, ih);
             l.frame = CGRectMake(3, H - 33, _tile.width - 6, 30);

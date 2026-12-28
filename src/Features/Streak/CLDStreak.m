@@ -1,3 +1,4 @@
+#include "UTRestorePolicy.h"
 // UnityTok — modified version. Original code © 2025-2026 its original authors.
 #import "UnityTokPreferences.h"
 #import "CLDStreak.h"
@@ -54,6 +55,14 @@ enum {
     kCLDSCNetworkReachabilityFlagsReachable = 1 << 1,
     kCLDSCNetworkReachabilityFlagsConnectionRequired = 1 << 2
 };
+
+// Only infer ownership for TikTok's unambiguous direct conversation format.
+static BOOL UTStreakMatchesOwner(NSString *cid, NSString *owner) {
+    if (!owner.length || [owner isEqual:@"local_account"]) return NO;
+    if (![cid hasPrefix:@"0:1:"]) return YES;
+    NSArray<NSString *> *parts = [cid componentsSeparatedByString:@":"];
+    return parts.count == 4 && ([parts[2] isEqual:owner] || [parts[3] isEqual:owner]);
+}
 
 static BOOL CLDCheckInternetReachable(void) {
     static void *scHandle = NULL;
@@ -423,6 +432,13 @@ static BOOL CLDInstallTrigger(NSString *selName, IMP newImp, IMP *origOut) {
 
 #pragma mark - CLDStreak Implementation
 
+static BOOL CLDLiveStreak(CLDStreakContactEntry *entry) {
+    return entry.days >= 3 && entry.endAtTime > NSDate.date.timeIntervalSince1970 &&
+           entry.status != CLDStreakDialogStatusExpired &&
+           entry.status != CLDStreakDialogStatusError &&
+           entry.status != CLDStreakDialogStatusUnknownState;
+}
+
 @implementation CLDStreak {
     NSUserDefaults *_db;
     dispatch_queue_t _workQueue;
@@ -499,19 +515,11 @@ static BOOL CLDInstallTrigger(NSString *selName, IMP newImp, IMP *origOut) {
 #pragma mark - Settings Properties
 
 - (BOOL)isEnabled {
-    if ([CLDSettings.shared respondsToSelector:@selector(boolForKey:)]) {
-        return [CLDSettings.shared boolForKey:kFeatureEnabledKey] || [_db boolForKey:kFeatureEnabledKey];
-    }
-    return [_db boolForKey:kFeatureEnabledKey];
+    return [CLDSettings.shared boolForKey:kFeatureEnabledKey];
 }
 
 - (void)setEnabled:(BOOL)enabled {
-    [_db setBool:enabled forKey:kFeatureEnabledKey];
-    SEL s = NSSelectorFromString(@"setBool:forKey:");
-    if ([CLDSettings.shared respondsToSelector:s]) {
-        @try { ((void(*)(id, SEL, BOOL, id))objc_msgSend)(CLDSettings.shared, s, enabled, kFeatureEnabledKey); }
-        @catch (__unused NSException *e) {}
-    }
+    [CLDSettings.shared setBool:enabled forKey:kFeatureEnabledKey];
     OBJC_autoStreakEnabled = enabled;
     [self settingsChanged];
     [self markSettingsModifiedForServerSync];
@@ -659,6 +667,10 @@ static BOOL CLDInstallTrigger(NSString *selName, IMP newImp, IMP *origOut) {
         [_sendQueue removeAllObjects];
         [_queuedCIDs removeAllObjects];
         [_cachedEntries removeAllObjects];
+        @synchronized (_seenCIDs) {
+            [_seenCIDs removeAllObjects];
+            [_chatModels removeAllObjects];
+        }
         [self journal:@"Смена аккаунта (%@ → %@): очередь предыдущего аккаунта отменена (%lu шт.)",
          _lastKnownAccountUID, nowAccount, (unsigned long)dropped];
         _lastKnownAccountUID = nowAccount;
@@ -674,11 +686,9 @@ static BOOL CLDInstallTrigger(NSString *selName, IMP newImp, IMP *origOut) {
 
 - (NSSet<NSString *> *)excludedUIDSetForAccount:(NSString *)accountUID {
     NSArray *arr = [_db arrayForKey:[self scopedKey:@"streak.excluded" forAccount:accountUID]];
-    NSArray *legacy = [_db arrayForKey:@"streak.consent"];
-    NSMutableSet *set = [NSMutableSet set];
-    if ([arr isKindOfClass:NSArray.class]) [set addObjectsFromArray:arr];
-    if ([legacy isKindOfClass:NSArray.class]) [set addObjectsFromArray:legacy];
-    return set;
+    // Seed unconfigured accounts from the old opt-outs. A saved empty list is an explicit choice.
+    if (!arr) arr = [_db arrayForKey:@"streak.consent"];
+    return arr ? [NSSet setWithArray:arr] : [NSSet set];
 }
 
 - (BOOL)isExcludedUID:(NSString *)uid {
@@ -696,7 +706,6 @@ static BOOL CLDInstallTrigger(NSString *selName, IMP newImp, IMP *origOut) {
         [set removeObject:uid];
     }
     [_db setObject:set.allObjects forKey:[self scopedKey:@"streak.excluded" forAccount:acc]];
-    [_db setObject:set.allObjects forKey:@"streak.consent"];
     for (CLDStreakContactEntry *e in _cachedEntries) {
         if ([e.uid isEqualToString:uid]) {
             e.isExcluded = excluded;
@@ -1515,7 +1524,7 @@ static NSString *CLDConfiguredText(NSString *raw) {
 - (CLDStreakContactEntry * _Nullable)evaluateConversationID:(NSString *)cid
                                                  accountUID:(NSString *)accountUID
                                                allowRefresh:(BOOL)allowRefresh {
-    if (!cid.length) return nil;
+    if (!cid.length || !UTStreakMatchesOwner(cid,accountUID)) return nil;
 
     id conv = CLDResolveConversation(cid);
     if (conv) {
@@ -1536,7 +1545,7 @@ static NSString *CLDConfiguredText(NSString *raw) {
     @synchronized (_modelMissLogged) { [_modelMissLogged removeObject:cid]; }
     if (CLDNum(model, @"isEmptyModel").boolValue) return nil;
     NSInteger days = CLDNum(model, @"days").integerValue;
-    if (days <= 0) return nil;
+    if (days < 3) return nil;
 
     NSString *uid = nil, *nickname = nil, *username = nil, *avatarURL = nil;
     [self resolvePeerProfileForCID:cid
@@ -1606,7 +1615,7 @@ static NSString *CLDConfiguredText(NSString *raw) {
     entry.isExcluded = [self isExcludedUID:entry.uid];
     entry.isExplicitlySelected = [self isExplicitlySelectedUID:entry.uid];
 
-    [self rememberUID:entry.uid name:entry.nickname days:days cid:cid avatar:avatarURL username:username];
+    [self rememberUID:entry.uid name:entry.nickname days:days cid:cid avatar:avatarURL username:username owner:accountUID];
 
     // 1. If endAt <= 0, the model state is genuinely unknown — never guess or send blindly!
     if (endAt <= 0) {
@@ -1627,7 +1636,7 @@ static NSString *CLDConfiguredText(NSString *raw) {
         entry.statusTitle = CLDStatusTitleForEnum(entry.status);
         entry.statusDetail = @"Серия завершилась (время продления истекло, автоматически не восстанавливается)";
         // 0.100: an ended streak is not counted as a live one anywhere (stored days → 0).
-        [self rememberUID:entry.uid name:entry.nickname days:0 cid:cid avatar:avatarURL username:username];
+        [self rememberUID:entry.uid name:entry.nickname days:0 cid:cid avatar:avatarURL username:username owner:accountUID];
         return entry;
     }
 
@@ -1783,10 +1792,14 @@ static NSString *CLDConfiguredText(NSString *raw) {
             }];
 
             dispatch_async(dispatch_get_main_queue(), ^{
+                if (![accountUID isEqualToString:[self currentAccountUID]]) {
+                    if (completion) completion(@[], NO);
+                    return;
+                }
                 [self->_cachedEntries removeAllObjects];
                 [self->_cachedEntries addObjectsFromArray:results];
                 NSUInteger live = 0;
-                for (CLDStreakContactEntry *e in results) if (e.days > 0 && e.status != CLDStreakDialogStatusExpired) live++;
+                for (CLDStreakContactEntry *e in results) if (CLDLiveStreak(e)) live++;
                 [self journal:@"Обновлён список серий (%@): активных серий %lu (всего чатов с серией %lu)",
                  sources ?: @"кеш", (unsigned long)live, (unsigned long)results.count];
                 [NSNotificationCenter.defaultCenter postNotificationName:@"CLDStreakEntriesChanged" object:nil];
@@ -1975,7 +1988,7 @@ static NSString *CLDConfiguredText(NSString *raw) {
 
     [self reloadAllStreaksWithPagination:YES completion:^(NSArray<CLDStreakContactEntry *> *entries, BOOL readSuccess) {
         self->_isPassRunning = NO;
-        if (passGen != self->_queueGeneration || (!manual && !self.isEnabled)) {
+        if (passGen != self->_queueGeneration || ![accountUID isEqualToString:[self currentAccountUID]] || (!manual && !self.isEnabled)) {
             if (completion) completion(@{ @"status": @"cancelled" });
             return;
         }
@@ -2044,7 +2057,8 @@ static NSString *CLDConfiguredText(NSString *raw) {
         for (NSDictionary *task in toQueue) {
             [self enqueueSendTask:task];
         }
-        if (!dryRun && [CLDSettings.shared boolForKey:@"streak.levelUp"]) [self levelUpPass:entries];
+        if (!dryRun && [CLDSettings.shared boolForKey:@"streak.levelUp"])
+            [self levelUpPass:entries account:accountUID generation:passGen];
 
         if (completion) {
             completion(@{
@@ -2104,13 +2118,14 @@ static NSString *CLDConfiguredText(NSString *raw) {
     dispatch_async(_workQueue, ^{
         CLDStreakContactEntry *fresh = [self evaluateConversationID:cid accountUID:taskAccount allowRefresh:YES];
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!self.isEnabled || taskGen != self->_queueGeneration) {
+            if (!self.isEnabled || taskGen != self->_queueGeneration || ![taskAccount isEqualToString:[self currentAccountUID]]) {
                 self->_isSendingQueueActive = NO;
                 [self->_queuedCIDs removeObject:cid];
+                [self pumpSendQueue];
                 return;
             }
 
-            if (!fresh || fresh.status != CLDStreakDialogStatusNeedsMyMessage) {
+            if (!fresh || ![uid isEqualToString:fresh.uid] || fresh.status != CLDStreakDialogStatusNeedsMyMessage) {
                 [self journal:@"Повторная проверка перед отправкой %@: пропуск (%@)",
                  name, fresh ? fresh.statusTitle : @"диалог недоступен"];
                 self->_isSendingQueueActive = NO;
@@ -2141,6 +2156,12 @@ static NSString *CLDConfiguredText(NSString *raw) {
     });
 }
 
+- (BOOL)canAutoSend:(CLDStreakContactEntry *)entry account:(NSString *)accountUID generation:(NSUInteger)gen {
+    return self.isEnabled && !self.dryRunTestMode && gen == _queueGeneration &&
+           ![accountUID isEqualToString:@"local_account"] && [accountUID isEqualToString:[self currentAccountUID]] &&
+           CLDLiveStreak(entry) && [self shouldSendToUID:entry.uid];
+}
+
 - (void)performAtomicSendForEntry:(CLDStreakContactEntry *)entry
                        accountUID:(NSString *)accountUID
                        generation:(NSUInteger)gen
@@ -2161,6 +2182,11 @@ static NSString *CLDConfiguredText(NSString *raw) {
         return;
     }
 
+    // The delayed retry re-enters here, after the account or the recipient list may have changed.
+    if (![self canAutoSend:entry account:accountUID generation:gen]) {
+        if (completion) completion(NO);
+        return;
+    }
     id conv = CLDResolveConversation(cid);
     // 0.99: a chat TikTok has not loaded yet (only the inbox's first page is): ask it to, try once more in 2.5 s.
     static NSMutableSet<NSString *> *retried;
@@ -2198,7 +2224,8 @@ static NSString *CLDConfiguredText(NSString *raw) {
         return;
     }
     CLDStreakContactEntry *guard = [self evaluateConversationID:cid accountUID:accountUID allowRefresh:NO];
-    if (!guard || guard.days <= 0 || guard.status != CLDStreakDialogStatusNeedsMyMessage) {
+    if (!guard || guard.days < 3 || ![guard.uid isEqualToString:entry.uid] ||
+        ![guard.streakWindowKey isEqualToString:windowKey] || guard.status != CLDStreakDialogStatusNeedsMyMessage) {
         [self journal:@"БЕЗОПАСНОСТЬ: отправка %@ отменена — серия не подтверждена перед отправкой (%@, дн=%ld)",
          name, guard ? guard.statusTitle : @"нет данных", (long)(guard ? guard.days : 0)];
         entry.status = guard ? guard.status : CLDStreakDialogStatusUnknownState;
@@ -2391,32 +2418,33 @@ static NSString *CLDConfiguredText(NSString *raw) {
 
 // 2.1.65 «Автопрокачка огонька» (streak.levelUp): once a day, to everyone the person ticked in «Кому продлевать» with whom
 // a streak already runs, a short text and a sticker (the streak pet's daily tasks), a few seconds apart, one person after
-// another. The same safety as the streak itself: only a real streak (days > 0) in the exact conversation, only consented
+// another. The same safety as the streak itself: only a real streak (3+ days) in the exact conversation, only consented
 // people, never twice a day (a mark per conversation and day).
-- (BOOL)sendBuilt:(id)msg toEntry:(CLDStreakContactEntry *)entry why:(NSString * _Nullable * _Nullable)why {
+- (UTPetResult)sendBuilt:(id)msg toEntry:(CLDStreakContactEntry *)entry why:(NSString * _Nullable * _Nullable)why {
     id conv = CLDResolveConversation(entry.conversationID);
-    if (!conv) { if (why) *why = @"диалог не найден"; return NO; }
+    if (!conv) { if (why) *why = @"диалог не найден"; return UTPetRejected; }
     NSString *convID = CLDStr(conv, @"conversationID") ?: CLDStr(conv, @"conversationId");
-    if (convID.length && ![convID isEqualToString:entry.conversationID]) { if (why) *why = @"диалог не совпал"; return NO; }
+    if (convID.length && ![convID isEqualToString:entry.conversationID]) { if (why) *why = @"диалог не совпал"; return UTPetRejected; }
     id ctrl = CLDSendController();
     SEL sendSel = NSSelectorFromString(@"sendMessage:conversation:");
     SEL altSel = NSSelectorFromString(@"p_sendMessage:toConversation:sentMessageDict:");
-    BOOL hasPrimary = CLDSig(ctrl, sendSel, 0, "@@");
+    BOOL returnsVoid = CLDSig(ctrl, sendSel, 'v', "@@");
+    BOOL hasPrimary = returnsVoid || CLDSig(ctrl, sendSel, '@', "@@");
     BOOL hasAlt = !hasPrimary && CLDSig(ctrl, altSel, 'v', "@@@");
-    if (!ctrl || (!hasPrimary && !hasAlt) || !msg) { if (why) *why = @"API отправки недоступен"; return NO; }
+    if (!ctrl || (!hasPrimary && !hasAlt) || !msg) { if (why) *why = @"API отправки недоступен"; return UTPetRejected; }
     [self setFirst:@[@"clientMessageID", @"identifier", @"localMessageID"] on:msg to:NSUUID.UUID.UUIDString];
     @try {
-        if (hasPrimary) return ((id(*)(id, SEL, id, id))objc_msgSend)(ctrl, sendSel, msg, conv) != nil;
+        if (returnsVoid) { ((void(*)(id,SEL,id,id))objc_msgSend)(ctrl,sendSel,msg,conv); return UTPetAccepted; }
+        if (hasPrimary) return ((id(*)(id, SEL, id, id))objc_msgSend)(ctrl, sendSel, msg, conv) ? UTPetAccepted : UTPetRejected;
         ((void(*)(id, SEL, id, id, id))objc_msgSend)(ctrl, altSel, msg, conv, nil);
-        return YES;
-    } @catch (NSException *e) { if (why) *why = e.reason ?: e.name; }
-    return NO;
+        return UTPetAccepted;
+    } @catch (NSException *e) { if (why) *why = @"неизвестен результат отправки"; }
+    return UTPetUncertain;
 }
 // 2.1.66 (owner: «автопрокачка должна искать у кого какие квесты на сегодня и выполнять их со своей стороны»): the streak
 // pet of each conversation (+[AWEStreakPetService getStreakPetModelWithConversationID:scene:] → AWEStreakPetBusinessModel)
 // lists today's tasks (description, reward, completed). The ones the mod can do from this side — a message, a sticker —
-// are done if not completed yet; the others (a video, a photo, a voice note) are written to the journal. With no pet
-// known, a text and a sticker go as before. (The reference keeps streaks alive only; it has no pet tasks.)
+// are done if not completed yet; the others (a video, a photo, a voice note) are written to the journal. Wait for actual tasks before sending. (The reference keeps streaks alive only; it has no pet tasks.)
 static id CLDPetModelFor(NSString *cid) {
     Class svc = NSClassFromString(@"AWEStreakPetService");
     SEL sel = NSSelectorFromString(@"getStreakPetModelWithConversationID:scene:");
@@ -2438,75 +2466,55 @@ static CLDPetTaskKind CLDPetTaskKindOf(NSString *d) {
         if ([t containsString:w]) return CLDPetTaskText;
     return CLDPetTaskOther;
 }
-- (void)levelUpPass:(NSArray<CLDStreakContactEntry *> *)entries {
+static NSString *UTPetDayKey(NSString *account, NSString *cid, CLDPetTaskKind kind) {
+    return [NSString stringWithFormat:@"streak.petDay.%@.%@.%ld",account,cid,(long)kind];
+}
+static BOOL UTPetNeeds(NSString *cid, CLDPetTaskKind kind) {
+    @try {
+        id pet = CLDPetModelFor(cid);
+        id tasks = [pet respondsToSelector:@selector(tasks)] ? [pet valueForKey:@"tasks"] : nil;
+        NSArray *list = [tasks isKindOfClass:NSDictionary.class] ? [tasks allValues] : tasks;
+        if (![list isKindOfClass:NSArray.class]) return NO;
+        for (id t in list) {
+            BOOL dict = [t isKindOfClass:NSDictionary.class];
+            id desc = dict ? (t[@"description"] ?: t[@"description_p"]) : CLDStr(t,@"description_p");
+            id done = dict ? t[@"completed"] : [t valueForKey:@"completed"];
+            if (![desc isKindOfClass:NSString.class] || ![done respondsToSelector:@selector(boolValue)]) continue;
+            if (![done boolValue] && CLDPetTaskKindOf(desc)==kind) return YES;
+        }
+    } @catch (__unused NSException *e) {}
+    return NO;
+}
+- (void)levelUpPass:(NSArray<CLDStreakContactEntry *> *)entries account:(NSString *)accountUID generation:(NSUInteger)gen {
     NSDateFormatter *f = [NSDateFormatter new];
+    f.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     f.dateFormat = @"yyyy-MM-dd";
     NSString *today = [f stringFromDate:NSDate.date];
-    NSMutableArray<CLDStreakContactEntry *> *todo = [NSMutableArray array];
+    NSUInteger pending = 0;
     for (CLDStreakContactEntry *e in entries) {
-        if (e.days <= 0 || !e.conversationID.length || !e.uid.length) continue;
-        if (e.status == CLDStreakDialogStatusExcluded || e.status == CLDStreakDialogStatusError || e.status == CLDStreakDialogStatusUnknownState) continue;
-        if (![self isConsented:e.uid] || ![self shouldSendToUID:e.uid]) continue;
-        if ([[_db stringForKey:[@"streak.lvl." stringByAppendingString:e.conversationID]] isEqualToString:today]) continue;
-        [todo addObject:e];
-    }
-    if (!todo.count) return;
-    [self journal:@"Автопрокачка: %lu собеседник(ов) сегодня", (unsigned long)todo.count];
-    __weak typeof(self) ws = self;
-    for (NSUInteger i = 0; i < todo.count; i++) {
-        CLDStreakContactEntry *e = todo[i];
-        double at = 6.0 + i * 9.0;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(at * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            CLDStreak *s = ws;
-            if (!s || ![CLDSettings.shared boolForKey:@"streak.levelUp"]) return;
-            if ([[s->_db stringForKey:[@"streak.lvl." stringByAppendingString:e.conversationID]] isEqualToString:today]) return;
-            [s->_db setObject:today forKey:[@"streak.lvl." stringByAppendingString:e.conversationID]];
-            NSString *who = e.nickname ?: e.uid;
-            // today's tasks of this conversation's pet
-            BOOL wantText = NO, wantSticker = NO, knewTasks = NO;
-            id pet = CLDPetModelFor(e.conversationID);
-            id tasks = nil;
-            @try { tasks = [pet respondsToSelector:@selector(tasks)] ? [pet valueForKey:@"tasks"] : nil; } @catch (__unused NSException *x) {}
-            NSArray *list = [tasks isKindOfClass:NSArray.class] ? tasks : [tasks isKindOfClass:NSDictionary.class] ? [(NSDictionary *)tasks allValues] : nil;
-            NSMutableArray<NSString *> *skipped = [NSMutableArray array];
-            for (id t in list) {
-                NSString *d = nil; BOOL done = NO;
-                @try {
-                    id dv = [t isKindOfClass:NSDictionary.class] ? (t[@"description"] ?: t[@"description_p"]) : ([t respondsToSelector:NSSelectorFromString(@"description_p")] ? [t valueForKey:@"description_p"] : nil);
-                    id cv = [t isKindOfClass:NSDictionary.class] ? t[@"completed"] : ([t respondsToSelector:NSSelectorFromString(@"completed")] ? [t valueForKey:@"completed"] : nil);
-                    d = [dv isKindOfClass:NSString.class] ? dv : nil;
-                    done = [cv respondsToSelector:@selector(boolValue)] && [cv boolValue];
-                } @catch (__unused NSException *x) {}
-                if (!d.length) continue;
-                knewTasks = YES;
-                if (done) continue;
-                CLDPetTaskKind k = CLDPetTaskKindOf(d);
-                if (k == CLDPetTaskText) wantText = YES;
-                else if (k == CLDPetTaskSticker) wantSticker = YES;
-                else [skipped addObject:d];
-            }
-            if (!knewTasks) { wantText = YES; wantSticker = YES; }
-            [s journal:@"Автопрокачка → %@: %@%@%@", who, knewTasks ? @"задания питомца найдены" : @"заданий не видно, текст и стикер",
-             skipped.count ? @"; не по силам моду: " : @"", skipped.count ? [skipped componentsJoinedByString:@", "] : @""];
-            if (!wantText && !wantSticker) return;
-            if (wantText) {
+        NSString *cid = e.conversationID;
+        if (!cid.length || ![self canAutoSend:e account:accountUID generation:gen]) continue;
+        if ([[_db stringForKey:[@"streak.lvl." stringByAppendingString:cid]] isEqual:today]) continue;
+        NSString *textKey = UTPetDayKey(accountUID,cid,CLDPetTaskText);
+        NSString *stickerKey = UTPetDayKey(accountUID,cid,CLDPetTaskSticker);
+        if ([[_db stringForKey:textKey] isEqual:today] && [[_db stringForKey:stickerKey] isEqual:today]) continue;
+        double at = 6.0 + pending++ * 9.0;
+        for (NSNumber *task in @[@(CLDPetTaskText), @(CLDPetTaskSticker)]) {
+            CLDPetTaskKind kind = task.integerValue;
+            BOOL sticker = kind == CLDPetTaskSticker;
+            NSString *key = sticker ? stickerKey : textKey;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)((at + (sticker ? 3.5 : 0)) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (![self canAutoSend:e account:accountUID generation:gen] || ![CLDSettings.shared boolForKey:@"streak.levelUp"] ||
+                    ![cid isEqual:e.conversationID] || ![[f stringFromDate:NSDate.date] isEqual:today] ||
+                    [[self->_db stringForKey:key] isEqual:today] || !UTPetNeeds(cid,kind)) return;
                 NSString *why = nil;
-                BOOL ok = [s sendBuilt:[s plainTextMessage:s.customText.length ? s.customText : @"🔥"] toEntry:e why:&why];
-                [s journal:@"Автопрокачка → %@: сообщение %@%@", who, ok ? @"отправлено" : @"не ушло", why ? [@" — " stringByAppendingString:why] : @""];
-            }
-            if (wantSticker) {
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((wantText ? 3.5 : 0.1) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    CLDStreak *t = ws;
-                    if (!t) return;
-                    NSString *err = nil;
-                    id sticker = [t buildStickerMessageWithError:&err];
-                    if (!sticker) { [t journal:@"Автопрокачка → %@: стикер пропущен (%@)", who, err ?: @"нет стикера"]; return; }
-                    NSString *w2 = nil;
-                    BOOL ok2 = [t sendBuilt:sticker toEntry:e why:&w2];
-                    [t journal:@"Автопрокачка → %@: стикер %@%@", who, ok2 ? @"отправлен" : @"не ушёл", w2 ? [@" — " stringByAppendingString:w2] : @""];
-                });
-            }
-        });
+                id msg = sticker ? [self buildStickerMessageWithError:&why] : [self plainTextMessage:self.customText.length ? self.customText : @"🔥"];
+                UTPetResult result = msg ? [self sendBuilt:msg toEntry:e why:&why] : UTPetRejected;
+                if (UTPetBlockRepeat(result)) [self->_db setObject:today forKey:key];
+                [self journal:@"Автопрокачка → %@: %@ — %@", e.nickname ?: e.uid, sticker ? @"стикер" : @"сообщение",
+                    result == UTPetAccepted ? @"передано TikTok" : (why ?: @"не отправлено")];
+            });
+        }
     }
 }
 
@@ -2518,10 +2526,14 @@ static CLDPetTaskKind CLDPetTaskKindOf(NSString *d) {
         return;
     }
     __weak UIViewController *wp = presenter;
+    [self handleAccountSwitchIfNeeded];
+    NSString *accountUID = [self currentAccountUID];
+    NSUInteger generation = _queueGeneration;
     [self reloadAllStreaksWithPagination:NO completion:^(NSArray<CLDStreakContactEntry *> *entries, __unused BOOL success) {
+        if (generation != self->_queueGeneration || ![accountUID isEqualToString:[self currentAccountUID]]) return;
         NSMutableArray<CLDStreakContactEntry *> *to = [NSMutableArray array];
         for (CLDStreakContactEntry *e in entries)
-            if (e.conversationID.length && !e.isExcluded && e.status != CLDStreakDialogStatusExpired) [to addObject:e];
+            if (e.conversationID.length && CLDLiveStreak(e) && [self shouldSendToUID:e.uid]) [to addObject:e];
         UIViewController *p = wp;
         if (!p) return;
         if (!to.count) {
@@ -2548,7 +2560,13 @@ static CLDPetTaskKind CLDPetTaskKindOf(NSString *d) {
             __weak typeof(self) ws = self;
             next = ^{
                 typeof(self) me = ws;
-                if (!me) { running = NO; return; }
+                if (!me || generation != me->_queueGeneration || ![accountUID isEqualToString:[me currentAccountUID]] ||
+                    (!dry && (me.dryRunTestMode || [accountUID isEqualToString:@"local_account"]))) {
+                    [me journal:@"Тест: отправка отменена, изменились настройки или аккаунт недоступен"];
+                    running = NO;
+                    next = nil;
+                    return;
+                }
                 if (idx >= to.count) {
                     running = NO;
                     [me journal:@"Тест: отправлено %lu из %lu", (unsigned long)ok, (unsigned long)to.count];
@@ -2561,6 +2579,11 @@ static CLDPetTaskKind CLDPetTaskKindOf(NSString *d) {
                 }
                 CLDStreakContactEntry *e = to[idx++];
                 NSString *who = e.nickname.length && ![e.nickname isEqualToString:e.uid] ? e.nickname : (e.username ?: e.uid);
+                if (!CLDLiveStreak(e) || ![me shouldSendToUID:e.uid]) {
+                    [me journal:@"Тест → %@: пропуск, огонёк завершился или получатель отключён", who];
+                    dispatch_async(dispatch_get_main_queue(), next);
+                    return;
+                }
                 NSString *why = nil;
                 if (!dry && !CLDResolveConversation(e.conversationID)) {
                     // Not loaded by TikTok yet (only the inbox's first page is): ask it to, then try again.
@@ -2998,8 +3021,8 @@ static CLDPetTaskKind CLDPetTaskKindOf(NSString *d) {
     }
     NSInteger days = CLDNum(info, @"days").integerValue;
     NSString *cid = CLDStr(info, @"conversationID");
-    if (uid.length && days > 0) {
-        [self rememberUID:uid name:name days:days cid:cid avatar:avatar username:uname];
+    if (uid.length && days >= 3) {
+        [self rememberUID:uid name:name days:days cid:cid avatar:avatar username:uname owner:[self currentAccountUID]];
     }
     if (self.isEnabled) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -3016,13 +3039,9 @@ static CLDPetTaskKind CLDPetTaskKindOf(NSString *d) {
 #pragma mark - Legacy Contact Dictionary & Journal
 
 - (NSDictionary *)contacts {
-    NSDictionary *d = [_db dictionaryForKey:[self scopedKey:@"streak.contacts" forAccount:[self currentAccountUID]]];
-    if (d.count) return d;
-    d = [_db dictionaryForKey:@"streak.contacts"];
-    if (d.count) return d;
-    // 0.92: the people the old module (≤0.89) already knew, kept in the mod's own settings.
-    id legacy = [CLDSettings.shared objectForKey:@"streak.contacts"];
-    return [legacy isKindOfClass:NSDictionary.class] ? legacy : @{};
+    NSString *owner = [self currentAccountUID];
+    if (!owner.length || [owner isEqual:@"local_account"]) return @{};
+    return [_db dictionaryForKey:[self scopedKey:@"streak.contacts" forAccount:owner]] ?: @{};
 }
 
 - (void)noteConversationID:(NSString *)cid model:(id)model {
@@ -3040,9 +3059,9 @@ static CLDPetTaskKind CLDPetTaskKindOf(NSString *d) {
                days:(NSInteger)days
                 cid:(NSString * _Nullable)cid
              avatar:(NSString * _Nullable)avatar
-           username:(NSString * _Nullable)username {
-    if (!uid.length) return;
-    NSString *acc = [self currentAccountUID];
+           username:(NSString * _Nullable)username
+              owner:(NSString *)acc {
+    if (!uid.length || !UTStreakMatchesOwner(cid,acc) || ![acc isEqual:[self currentAccountUID]]) return;
     NSString *key = [self scopedKey:@"streak.contacts" forAccount:acc];
     NSMutableDictionary *all = [[_db dictionaryForKey:key] mutableCopy] ?: [NSMutableDictionary dictionary];
     NSDictionary *prev = [all[uid] isKindOfClass:NSDictionary.class] ? all[uid] : nil;
@@ -3060,14 +3079,17 @@ static CLDPetTaskKind CLDPetTaskKindOf(NSString *d) {
         @"seen": NSDate.date
     };
     [_db setObject:all forKey:key];
-    [_db setObject:all forKey:@"streak.contacts"];
 }
 
 - (NSArray<NSString *> *)knownUIDs {
+    NSString *owner = [self currentAccountUID];
     NSDictionary *all = [self contacts];
-    return [all keysSortedByValueUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+    NSArray *ordered = [all keysSortedByValueUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
         return [b[@"seen"] compare:a[@"seen"]];
     }];
+    return [ordered filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSString *uid, __unused NSDictionary *bindings) {
+        return [all[uid][@"days"] integerValue] >= 3 && UTStreakMatchesOwner(all[uid][@"cid"],owner);
+    }]];
 }
 
 - (NSString *)nameForUID:(NSString *)uid {
@@ -3205,12 +3227,12 @@ static CLDPetTaskKind CLDPetTaskKindOf(NSString *d) {
     NSMutableOrderedSet<NSString *> *out = [NSMutableOrderedSet orderedSet];
     NSArray<CLDStreakContactEntry *> *entries = [_cachedEntries copy];
     for (CLDStreakContactEntry *e in entries)
-        if (e.uid.length && e.days > 0 && e.status != CLDStreakDialogStatusExpired) [out addObject:e.uid];
+        if (e.uid.length && CLDLiveStreak(e)) [out addObject:e.uid];
     if (!entries.count) {
         NSDictionary *all = [self contacts];
         for (NSString *uid in [self knownUIDs]) {
             id rec = all[uid];
-            if ([rec isKindOfClass:NSDictionary.class] && [rec[@"days"] integerValue] > 0) [out addObject:uid];
+            if ([rec isKindOfClass:NSDictionary.class] && [rec[@"days"] integerValue] >= 3) [out addObject:uid];
         }
     }
     return out.array;
